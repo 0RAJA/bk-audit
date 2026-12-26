@@ -483,12 +483,39 @@ class StrategyResourcesTest(TestCase):
     @mock.patch("services.web.strategy_v2.resources.is_asset")
     def test_get_rt_last_data_adds_date_filter(self, mock_is_asset, mock_get_result_table, mock_query_sync):
         mock_is_asset.return_value = False
-        mock_get_result_table.return_value = {"result_table_id": "1"}
+        mock_get_result_table.return_value = {"result_table_id": "1", "storages": {"es": {}, "doris": {}}}
         mock_query_sync.return_value = {"list": [{"k": "v"}]}
 
         result = GetRTLastData().get_last_data("1", 5)
 
         today = datetime.datetime.now().strftime('%Y%m%d')
         expected_sql = f"SELECT * FROM 1 WHERE thedate = {today} ORDER BY dteventtimestamp DESC LIMIT 5"
-        mock_query_sync.assert_called_once_with(sql=expected_sql)
+        mock_get_result_table.assert_called_once_with(result_table_id="1", related=["storages"])
+        mock_query_sync.assert_called_once_with(sql=expected_sql, prefer_storage="doris", scene="strategy_rt_preview")
         self.assertEqual(result["last_data"], [{"k": "v"}])
+
+    @mock.patch("services.web.strategy_v2.resources.bkbase_query.query_sync", return_value={"list": []})
+    @mock.patch("services.web.strategy_v2.resources.bkbase_metadata.get_result_table")
+    @mock.patch("services.web.strategy_v2.resources.is_asset", return_value=True)
+    def test_preview_storage_selection(self, mock_asset, metadata, query):
+        for storages, expected in (
+            ({"hdfs": {}, "doris": {}}, "doris"),
+            ({"es": {}}, "es"),
+            ({"kafka": {}, "hdfs": {}}, "hdfs"),
+            ({"es": {}, "hdfs": {}}, None),
+            ({"kafka": {}}, None),
+            ({"unknown": {}}, None),
+            ({}, None),
+            (["doris"], None),
+            (None, None),
+        ):
+            with self.subTest(storages=storages), mock.patch(
+                "services.web.strategy_v2.resources.logger.warning"
+            ) as warn:
+                metadata.return_value = {"result_table_id": "1", "storages": storages}
+                GetRTLastData().get_last_data("1", 5)
+                query.assert_called_once_with(
+                    sql="SELECT * FROM 1 LIMIT 5", prefer_storage=expected, scene="strategy_rt_preview"
+                )
+                self.assertEqual(warn.call_count, int(expected is None))
+                query.reset_mock()
