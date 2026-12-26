@@ -143,7 +143,11 @@ class QueryToolDataSource(_ToolExecutionContractResource):
             permission = ScopePermission(username)
             permission.check_resource_permission(BindingResourceType.TOOL, uid, scope=scope)
             items = ToolDataSources.for_consumer(namespace, scope, permission).query_field(
-                tool, validated_request_data["raw_name"], values, username
+                tool,
+                validated_request_data["raw_name"],
+                values,
+                username,
+                parent_values=validated_request_data.get("parent_values"),
             )
         else:
             scope = require_tool_management_scope(username, validated_request_data.get("scene_id"))

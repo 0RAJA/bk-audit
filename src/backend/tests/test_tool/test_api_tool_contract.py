@@ -597,6 +597,7 @@ def test_candidate_query_requires_exactly_one_locator():
         {"uid": "tool-17"},
         {"raw_name": "game_biz"},
         {"uid": "tool-17", "raw_name": "game_biz", "data_source_uid": EXECUTION_ID},
+        {"data_source_uid": EXECUTION_ID, "parent_values": {"employee": "alice"}},
     ):
         serializer = request_serializer(data={**common, **locator})
         assert not serializer.is_valid()

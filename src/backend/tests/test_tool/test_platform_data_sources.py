@@ -118,7 +118,7 @@ def candidate_permissions():
         yield iam.return_value
 
 
-def _query(tool, raw_name, scope_type="scene", scope_id=None, params=None):
+def _query(tool, raw_name, scope_type="scene", scope_id=None, params=None, **extra):
     return resources.QueryToolDataSource().request(
         {
             "namespace": NAMESPACE,
@@ -127,6 +127,7 @@ def _query(tool, raw_name, scope_type="scene", scope_id=None, params=None):
             "scope_type": scope_type,
             "scope_id": str(scope_id) if scope_id is not None else "",
             "params": params or {},
+            **extra,
         }
     )
 
@@ -1210,6 +1211,100 @@ def test_saved_candidates_check_hidden_dependencies_before_query(candidate_permi
         tool.save()
         _query(tool, "account", scope_id=scene.scene_id, params={"rtx": "bob"})
         assert query.call_count == 2
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("hidden", [True, False])
+def test_child_candidates_revalidate_parent_with_its_own_dependencies(candidate_permissions, hidden):
+    scene = Scene.objects.create(name="Business owner")
+    candidate_permissions.is_allowed.side_effect = lambda action, *args, **kwargs: action == ActionEnum.VIEW_SCENE
+    candidate_permissions.has_action_any_permission.return_value = False
+    candidate_permissions.get_authorized_resource_ids.return_value = [str(scene.scene_id)]
+    business, _ = _source(
+        "Business",
+        scene,
+        sql_template="SELECT id AS value, name AS label FROM business WHERE owner = {{ bind('rtx') }}",
+        schema=[
+            {"name": "rtx", "required": True, "source": {"kind": "builtin", "field_category": "single_person_select"}}
+        ],
+    )
+    account, _ = _source(
+        "Account",
+        scene,
+        sql_template="SELECT id AS value, name AS label FROM account WHERE biz = {{ bind('cc_id') }}",
+        schema=[{"name": "cc_id", "required": True, "source": {"kind": "platform", "uid": str(business.uid)}}],
+    )
+    tool = _tool(
+        "Business accounts",
+        scene,
+        fields=[
+            _field("employee", "single_person_select", is_show=not hidden, default_value="original"),
+            _dynamic_field("business", business, {"rtx": "employee"}),
+            _dynamic_field("account", account, {"cc_id": "business"}),
+        ],
+    )
+    tool.config["default_value_overrides"] = {"scenes": {str(scene.scene_id): {"employee": "alice"}}}
+    tool.save()
+    context = {} if hidden else {"parent_values": {"employee": "alice"}}
+    parent = {"list": [{"value": 1, "label": "Business"}]}
+    child = {"list": [{"value": "a", "label": "Account"}]}
+    with patch("services.web.bkbase.query.query_sync", side_effect=[parent, parent, child]) as query:
+        with pytest.raises(ValidationError, match="business"):
+            _query(tool, "account", scope_id=scene.scene_id, params={"cc_id": 2}, **context)
+        query.assert_called_once()
+        assert "FROM business WHERE owner = 'alice'" in query.call_args.args[0]
+        assert _query(tool, "account", scope_id=scene.scene_id, params={"cc_id": 1}, **context) == {
+            "items": child["list"]
+        }
+        assert "FROM account WHERE biz = 1" in query.call_args.args[0]
+
+    with patch("services.web.bkbase.query.query_sync") as query:
+        invalid = {"parent_values": {"employee": "other"}} if hidden else {}
+        with pytest.raises(ValidationError, match="employee" if hidden else "rtx"):
+            _query(tool, "account", scope_id=scene.scene_id, params={"cc_id": 1}, **invalid)
+        with pytest.raises(ValidationError, match="business"):
+            _query(tool, "account", scope_id=scene.scene_id, params={"cc_id": 2}, parent_values={"business": 1})
+        query.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_candidate_checks_ancestors_in_order_and_skips_unused_branches(candidate_permissions):
+    scene = Scene.objects.create(name="Three selectors")
+    source, _ = _source("First", scene)
+    fields = [_dynamic_field("first", source)]
+    for name, parent in (("second", "first"), ("third", "second")):
+        source, _ = _source(
+            name,
+            scene,
+            sql_template=f"SELECT id AS value, name AS label FROM {name} "
+            "{% if has('id') %}WHERE parent = {{ bind('id') }}{% endif %}",
+            schema=[{"name": "id", "required": False, "source": {"kind": "platform", "uid": str(source.uid)}}],
+        )
+        fields.append(_dynamic_field(name, source, {"id": parent}))
+    tool = _tool("Nested", scene, fields=fields)
+    rows = [{"value": 0, "label": "Zero"}]
+    with patch("services.web.bkbase.query.query_sync", return_value={"list": rows}) as query:
+        _query(tool, "third", scope_id=scene.scene_id, params={"id": 0}, parent_values={"first": 0})
+        calls = [call.args[0] for call in query.call_args_list]
+        assert len(calls) == 3
+        assert "Sandbox business" in calls[0]
+        assert "FROM second WHERE parent = 0" in calls[1]
+        assert "FROM third WHERE parent = 0" in calls[2]
+        query.reset_mock()
+        _query(tool, "third", scope_id=scene.scene_id, params={})
+        query.assert_called_once()
+        assert "FROM third" in query.call_args.args[0]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("unlisted", ["1", True, 2])
+def test_child_candidates_reject_invalid_parent_before_child_query(account_tool, unlisted):
+    tool, scene = account_tool
+    with patch("services.web.bkbase.query.query_sync", return_value={"list": [{"value": 1, "label": "Game"}]}) as query:
+        with pytest.raises(ValidationError, match="game_biz"):
+            _query(tool, "account", scope_id=scene.scene_id, params={**ACCOUNT_PARAMS, "cc_id": unlisted})
+        query.assert_called_once()
+        assert "Sandbox business" in query.call_args.args[0]
 
 
 @pytest.mark.django_db

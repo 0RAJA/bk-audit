@@ -547,6 +547,10 @@ sequenceDiagram
 
 例如，依赖 `operator` 绑定到单选人员字段 `rtx` 时，候选查询传 `params.operator = "alice"`。完整调试和正式执行传 `{"raw_name":"rtx","value":"alice"}`，选定的账号另传 `{"raw_name":"openid","value":"account-1"}`。这两个值都用字符串。
 
+正式查询下级候选前，后端会按依赖顺序检查上级选值是否仍然有效。当前 `params` 已绑定的字段会自动复用。若上级查询还需要其他可见字段，用 `parent_values` 按工具字段的 `raw_name` 补充。没有额外依赖时省略该对象。
+
+例如账号只依赖业务，业务又依赖表单里的负责人 `employee`。负责人可见时，查询账号传 `{"params":{"cc_id":"590"},"parent_values":{"employee":"alice"}}`，其余定位和范围字段照常传入。若负责人隐藏，后端读取场景覆盖值或原始默认值并校验权限。不能用 `parent_values` 指定隐藏字段、覆盖直接依赖或传入无关字段。草稿查询仍只用 `params`。
+
 平台数据源 SQL 可以用 `{{ date_format(-1, '%Y%m%d', 'int') }}` 生成昨天的整数分区值，也可以用 `{{ date_format(-1, 'epoch_ms') }}` 生成昨天零点的毫秒时间戳。偏移以服务时区的自然日为单位，同一次渲染共用一个日期基准。格式使用 Python `strftime`，默认 `%Y%m%d`。默认输出类型自动推断，日期字符串会自动加 SQL 引号，`epoch_ms` 默认输出整数。由该函数生成的日期无需在参数声明和候选请求中传递。
 
 ```mermaid
