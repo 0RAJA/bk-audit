@@ -113,15 +113,7 @@ class RiskEventDorisQueryService:
         if start > end or start_ms >= stop_ms:
             return {"page": page, "num_pages": 0, "total": 0, "results": []}
 
-        start_date, end_date = event_partition_dates(start_ms, stop_ms - 1)
-        conditions = [
-            cls._condition("thedate", Operator.GTE, [start_date]),
-            cls._condition("thedate", Operator.LTE, [end_date]),
-            cls._condition("dtEventTimeStamp", Operator.GTE, [start_ms]),
-            cls._condition("dtEventTimeStamp", Operator.LT, [stop_ms]),
-            *filters,
-        ]
-        builder = DorisQuerySQLBuilder(cls._table(namespace), conditions, order, page, page_size)
+        builder = cls.build_query(cls._table(namespace), start_ms, stop_ms, page, page_size, filters, order)
         data, count = bkbase_query.query_sync_bulk(
             [
                 {"sql": sql, "prefer_storage": StorageType.DORIS.value}
@@ -132,6 +124,25 @@ class RiskEventDorisQueryService:
         counts = count.get("list") or []
         total = int(counts[0]["count"]) if counts else 0
         rows = data.get("list") or []
+        cls.normalize_rows(rows)
+        results = SearchDataParser().parse_data(rows)
+        return {"page": page, "num_pages": (total + page_size - 1) // page_size, "total": total, "results": results}
+
+    @classmethod
+    def build_query(cls, table, start_ms, stop_ms, page, page_size, filters, order):
+        """单风险及批量查询共用分区和毫秒半开窗口。"""
+        start_date, end_date = event_partition_dates(start_ms, stop_ms - 1)
+        conditions = [
+            cls._condition("thedate", Operator.GTE, [start_date]),
+            cls._condition("thedate", Operator.LTE, [end_date]),
+            cls._condition("dtEventTimeStamp", Operator.GTE, [start_ms]),
+            cls._condition("dtEventTimeStamp", Operator.LT, [stop_ms]),
+            *filters,
+        ]
+        return DorisQuerySQLBuilder(table, conditions, order, page, page_size)
+
+    @staticmethod
+    def normalize_rows(rows):
         for row in rows:
             if "dteventtimestamp" in row:
                 row["dtEventTimeStamp"] = row.pop("dteventtimestamp")
@@ -144,5 +155,3 @@ class RiskEventDorisQueryService:
                     except ValueError:
                         value = None
                 row["event_data"] = value if isinstance(value, dict) else {}
-        results = SearchDataParser().parse_data(rows)
-        return {"page": page, "num_pages": (total + page_size - 1) // page_size, "total": total, "results": results}

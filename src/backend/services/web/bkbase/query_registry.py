@@ -26,6 +26,11 @@ QUERY_CHAINS = (
         "时间和事件 ID 默认倒序，分页及计数", "风险访问权限或内部调用", "SearchDataParser",
     ),
     QueryChainSpec(
+        "risk_event_mcp_batch", "risk", "MCP", "doris", "prefer_storage",
+        "各风险所属命名空间事件表", "逐风险精确毫秒闭区间", True,
+        "按风险独立倒序分页及计数", "逐风险授权与重叠排除", "SearchDataParser 和策略投影",
+    ),
+    QueryChainSpec(
         "risk_list", "risk", "Web/APIGW/MCP/Celery", "doris", "table_suffix",
         "风险表及关联事件表", "风险事件窗口含末秒", True,
         "请求排序及时间倒序，分页及计数", "风险列表数据权限", "无",
