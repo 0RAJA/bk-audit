@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
+import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+import requests
 
 from apps.permission.handlers.actions import ActionEnum
 from core.exceptions import PermissionException, ValidationError
@@ -804,6 +806,55 @@ def test_candidate_date_format_uses_the_same_local_boundary_for_query_and_execut
         "SELECT 590 AS value, '2025-12-30' AS label FROM fixture WHERE thedate = 20251231 "
         "AND dteventtimestamp >= 1767110400000 AND dteventtimestamp < 1767196800000"
     ] * 2
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("multi_tenant", [False, True])
+def test_candidate_uses_instance_bkbase_route_and_identity(candidate_permissions, settings, multi_tenant):
+    """候选直调 SDK 跳过采集时，仍由 BKBase 公共链路选择网关和认证身份。"""
+    settings.BKPAAS_MULTI_TENANT_MODE = multi_tenant
+    settings.BK_TENANT_ID = settings.AUDIT_INSTANCE_TENANT_ID = "fixture"
+    settings.BK_BASE_APIGW_NAME = "bk-base"
+    settings.BK_RESOURCE = {
+        "PLATFORM_AUTH_ENABLED": True,
+        "PLATFORM_AUTH_ACCESS_USERNAME": "legacy_admin",
+        "PLATFORM_AUTH_ACCESS_TOKEN": "legacy_token",
+    }
+    settings.API_TOOL_CANDIDATE_QUERY_TIMEOUT = 4
+    scene = Scene.objects.create(name="Candidate route")
+    source, _ = _source("Candidate route", scene)
+    tool = _tool("Candidate route", scene, fields=[_dynamic_field("business", source)])
+    rows = [{"value": "590", "label": "Sandbox business"}]
+    response = requests.Response()
+    response.status_code = 200
+    response._content = json.dumps({"result": True, "code": "00", "data": {"list": rows}}).encode()
+    with (
+        patch("api.bk_base.default.BK_BASE_DEBUG_API_URL", "https://debug.test/"),
+        patch("api.utils.APIGW_URL_FORMAT", "https://{api_name}.test/{stage}/"),
+        patch("core.bk_api_base.get_admin_username", return_value="tenant_admin") as admin,
+        patch("requests.sessions.Session.request", return_value=response) as send,
+    ):
+        assert _query(tool, "business", scope_id=scene.scene_id) == {"items": rows}
+
+    send.assert_called_once()
+    request = send.call_args.kwargs
+    base = "https://bk-base.test/prod" if multi_tenant else "https://debug.test"
+    assert request["url"] == base + settings.BKBASE_QUERY_SYNC_ACTION
+    assert request["timeout"].total == 4
+    assert "request_timeout" not in request["json"]
+    assert request["json"]["sql"] == source.sql_template
+    headers = request["headers"]
+    auth = json.loads(headers["x-bkapi-authorization"])
+    if multi_tenant:
+        admin.assert_called_once_with("fixture")
+        assert headers["X-Bk-Tenant-Id"] == "fixture"
+        assert auth["bk_username"] == "tenant_admin"
+        assert "access_token" not in auth
+    else:
+        admin.assert_not_called()
+        assert "X-Bk-Tenant-Id" not in headers
+        assert auth["bk_username"] == "legacy_admin"
+        assert auth["access_token"] == "legacy_token"
 
 
 @pytest.mark.django_db
