@@ -42,11 +42,9 @@ from core.sql.model import (
     WhereCondition,
 )
 from services.web.databus.constants import DORIS_EVENT_BKBASE_RT_ID_KEY
-from services.web.risk.handlers.event_time import (
-    event_partition_dates,
-    risk_event_bounds,
-)
+from services.web.query.utils.doris import _escape_doris_string
 from services.web.risk.models import Risk
+from services.web.risk.utils.event_time import event_partition_dates, risk_event_bounds
 
 
 class EventFieldConfig(Field):
@@ -147,7 +145,7 @@ class EventAggregateSqlBuilder:
                         field_type=FieldType.STRING,
                     ),
                     operator=Operator.EQ,
-                    filter=self.raw_event_id,
+                    filter=_escape_doris_string(self.raw_event_id),
                 )
             ),
             WhereCondition(condition=Condition(field=time_field, operator=Operator.GTE, filter=self.start_time)),
@@ -202,6 +200,10 @@ class EventAggregateSqlBuilder:
 
         return str(self._generator.generate(config))
 
+    def _event_order(self, direction: PypikaOrder) -> List[Order]:
+        event_id = EventFieldConfig(raw_name="event_id", display_name="event_id", field_type=FieldType.STRING)
+        return [Order(field=self._build_time_field(), order=direction), Order(field=event_id, order=direction)]
+
     def build_first_sql(self, fields: List[Field]) -> Optional[str]:
         """
         构建 first 查询 SQL（ORDER BY ASC LIMIT 1）
@@ -215,7 +217,7 @@ class EventAggregateSqlBuilder:
         if not fields:
             return None
 
-        order_by = [Order(field=self._build_time_field(), order=PypikaOrder.asc)]
+        order_by = self._event_order(PypikaOrder.asc)
 
         config = SqlConfig(
             select_fields=list(fields),
@@ -240,7 +242,7 @@ class EventAggregateSqlBuilder:
         if not fields:
             return None
 
-        order_by = [Order(field=self._build_time_field(), order=PypikaOrder.desc)]
+        order_by = self._event_order(PypikaOrder.desc)
 
         config = SqlConfig(
             select_fields=list(fields),

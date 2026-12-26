@@ -19,7 +19,11 @@ from services.web.databus.constants import (
 )
 from services.web.databus.models import CollectorPlugin
 from services.web.query.utils.time_range import parse_log_time
-from services.web.risk.bksec.render import load_risk_events
+from services.web.risk.bksec.render import (
+    EventNamespace,
+    load_risk_events,
+    render_value,
+)
 from services.web.risk.constants import (
     BKAUDIT_EVENT_RT_INDEX_SET_ID,
     EVENT_ES_CLUSTER_ID_KEY,
@@ -27,6 +31,7 @@ from services.web.risk.constants import (
     RISK_SYNC_START_TIME_KEY,
 )
 from services.web.risk.handlers.event import EventHandler
+from services.web.risk.handlers.event_provider_sql import RiskEventAggregateSqlBuilder
 from services.web.risk.handlers.risk import RiskHandler
 from services.web.risk.models import ManualEvent, Risk
 from services.web.risk.resources.event import ListEvent
@@ -320,6 +325,42 @@ class TestEventHandlerSearch(TestCase):
         self.assertIn("`dtEventTimeStamp`>=1781830800000 AND `dtEventTimeStamp`<1781830801000", sql)
         self.assertIn("ORDER BY `dtEventTimeStamp` DESC,`event_id` DESC LIMIT 2", sql)
         self.search.assert_not_called()
+
+    def test_fractional_risk_uses_asset_seconds_for_all_consumers(self):
+        self.risk.event_time = self.risk.event_end_time = parse_log_time("2026-06-19 09:00:00.500")
+        self.risk.raw_event_id = r"x\'y"
+        self.risk.save()
+        self.doris.return_value = [{"list": []}, {"list": [{"count": 0}]}]
+        response = self.event_list("/api/v1/events/", start_time="2026-06-19 09:00:00", end_time="2026-06-19 09:00:01")
+        self.assertEqual(response.status_code, 200)
+        load_risk_events(self.risk)
+        self.assertEqual(self.doris.call_count, 2)
+        queries = [call.args[0][0]["sql"] for call in self.doris.call_args_list]
+        queries.append(RiskEventAggregateSqlBuilder(self.risk).build_count_sql())
+        for sql in queries:
+            self.assertIn("`dtEventTimeStamp`>=1781830800000", sql)
+            self.assertIn("`dtEventTimeStamp`<1781830801000", sql)
+            self.assertIn(r"`raw_event_id`='x\\''y'", sql)
+
+    def test_bksec_latest_respects_same_millisecond_tie_breaker_and_display_time(self):
+        self.doris.return_value = [
+            {"list": [{"event_id": key, "dtEventTimeStamp": 1781830800900} for key in ("b", "a")]},
+            {"list": [{"count": 2}]},
+        ]
+        events = load_risk_events(self.risk, limit=2)
+        self.assertEqual(
+            render_value("{{ event.event_id }} {{ event.event_time }}", {"event": EventNamespace(events)}),
+            "b 2026-06-19 09:00:00",
+        )
+
+    def test_open_ended_risk_stops_after_current_second(self):
+        self.risk.event_end_time = None
+        self.risk.save()
+        self.doris.return_value = [{"list": []}, {"list": [{"count": 0}]}]
+        response = self.event_list("/api/v1/events/", end_time="2026-06-26 00:00:00")
+        self.assertEqual(response.status_code, 200)
+        for sql in (self.doris.call_args.args[0][0]["sql"], RiskEventAggregateSqlBuilder(self.risk).build_count_sql()):
+            self.assertIn("`dtEventTimeStamp`<1782273601000", sql)
 
     def test_manual_event_sync_checks_event_index_and_updates_matched_record(self):
         manual_event = ManualEvent.objects.create(

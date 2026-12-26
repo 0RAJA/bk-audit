@@ -1030,7 +1030,9 @@ class FinalSelectAssembler(SQLHelper):
     def _build_join_timestamp_conditions(self, alias: str) -> List[exp.Expression]:
         event_timestamp = self.column(alias, "dteventtimestamp")
         start_ms = self.to_milliseconds(self.column("base_query", "event_time"))
-        end_ms = self.to_milliseconds(self.add_seconds(self.column("base_query", "event_end_time"), seconds=1))
+        # 未结束风险与详情、报告一致，取到当前秒结束。
+        end_time = exp.Coalesce(this=self.column("base_query", "event_end_time"), expressions=[exp.CurrentTimestamp()])
+        end_ms = self.to_milliseconds(self.add_seconds(end_time, seconds=1))
         return [
             exp.GTE(this=event_timestamp.copy(), expression=start_ms),
             exp.LT(this=event_timestamp.copy(), expression=end_ms),

@@ -539,7 +539,9 @@ class TestBkBaseEventOrdering(SimpleTestCase):
             )
             AND matched_event.dteventtimestamp >= UNIX_TIMESTAMP(base_query.event_time) * 1000
           )
-          AND matched_event.dteventtimestamp < UNIX_TIMESTAMP(base_query.event_end_time + INTERVAL 1 SECOND) * 1000
+          AND matched_event.dteventtimestamp < UNIX_TIMESTAMP(
+            COALESCE(base_query.event_end_time, CURRENT_TIMESTAMP()) + INTERVAL 1 SECOND
+          ) * 1000
         """
 
     @classmethod

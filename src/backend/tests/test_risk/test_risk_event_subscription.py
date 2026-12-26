@@ -636,6 +636,11 @@ class TestRiskEventSubscriptionModel(TestCase):
 
 
 class TestRiskEventSubscriptionSerializer(TestCase):
+    def test_timestamp_outside_partition_date_range(self):
+        serializer = RiskEventSubscriptionQuerySerializer(data={"token": "demo", "start_time": 0, "end_time": 10**20})
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("end_time", serializer.errors)
+
     def test_time_range_validation(self):
         """Serializer 在开始时间大于结束时间时需报 params_error。"""
         serializer = RiskEventSubscriptionQuerySerializer(

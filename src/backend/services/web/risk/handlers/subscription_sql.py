@@ -45,7 +45,7 @@ from services.web.databus.constants import (
     DORIS_EVENT_BKBASE_RT_ID_KEY,
 )
 from services.web.risk.constants import RiskEventSubscriptionFieldCategory
-from services.web.risk.handlers.event_time import event_partition_dates
+from services.web.risk.utils.event_time import event_partition_dates
 
 
 class SubscriptionFieldConfig(BaseModel):

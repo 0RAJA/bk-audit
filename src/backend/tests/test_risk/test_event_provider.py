@@ -255,7 +255,7 @@ class TestEventProviderSqlBuilder(TestCase):
         expected = (
             "SELECT JSON_EXTRACT_STRING(`t`.`event_data`,'$.username') `username` "
             f"FROM {self.TABLE_NAME} `t` {self.BASE_WHERE} "
-            "ORDER BY `t`.`dtEventTimeStamp` ASC LIMIT 1"
+            "ORDER BY `t`.`dtEventTimeStamp` ASC,`t`.`event_id` ASC LIMIT 1"
         )
         self.assertEqual(sql, expected)
 
@@ -273,7 +273,7 @@ class TestEventProviderSqlBuilder(TestCase):
         expected = (
             "SELECT JSON_EXTRACT_STRING(`t`.`event_data`,'$.ip') `ip` "
             f"FROM {self.TABLE_NAME} `t` {self.BASE_WHERE} "
-            "ORDER BY `t`.`dtEventTimeStamp` DESC LIMIT 1"
+            "ORDER BY `t`.`dtEventTimeStamp` DESC,`t`.`event_id` DESC LIMIT 1"
         )
         self.assertEqual(sql, expected)
 
@@ -311,7 +311,7 @@ class TestEventProviderSqlBuilder(TestCase):
         expected = (
             "SELECT JSON_EXTRACT_STRING(`t`.`event_data`,'$.name') `name` "
             f"FROM {self.TABLE_NAME} `t` {self.BASE_WHERE} "
-            "ORDER BY `t`.`dtEventTimeStamp` ASC LIMIT 1"
+            "ORDER BY `t`.`dtEventTimeStamp` ASC,`t`.`event_id` ASC LIMIT 1"
         )
         self.assertEqual(sql, expected)
 

@@ -23,10 +23,7 @@ from services.web.risk.constants import (
     IGNORE_SEARCH_ALL_FILTER_FIELDS,
     EventMappingFields,
 )
-from services.web.risk.handlers.event_time import (
-    event_partition_dates,
-    risk_event_bounds,
-)
+from services.web.risk.utils.event_time import event_partition_dates, risk_event_bounds
 
 
 class RiskEventDorisQueryService:

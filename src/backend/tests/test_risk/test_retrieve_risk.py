@@ -441,7 +441,12 @@ class TestListRiskResource(TestCase):
         self.assertTrue(any("matched_event.strategy_id = base_query.strategy_id" in sql for sql in normalized_sql))
         self.assertTrue(any("matched_event.raw_event_id = base_query.raw_event_id" in sql for sql in normalized_sql))
         self.assertTrue(any("matched_event.dteventtimestamp >=" in sql for sql in normalized_sql))
-        self.assertTrue(any("base_query.event_end_time + INTERVAL 1 SECOND" in sql for sql in normalized_sql))
+        self.assertTrue(
+            any(
+                "COALESCE(base_query.event_end_time, CURRENT_TIMESTAMP()) + INTERVAL 1 SECOND" in sql
+                for sql in normalized_sql
+            )
+        )
         self.assertTrue(any("matched_event_src_base.thedate >=" in sql for sql in normalized_sql))
         self.assertFalse(any("base_query.thedate" in sql for sql in normalized_sql))
 

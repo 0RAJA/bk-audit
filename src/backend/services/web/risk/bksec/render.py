@@ -44,10 +44,10 @@ from django.utils import timezone
 from apps.meta.models import GlobalMetaConfig
 from apps.meta.utils.saas import get_saas_url
 from core.render import jinja2_environment
-from core.utils.time import ceil_to_second
 from services.web.risk.bksec.constants import BKSEC_RENDER_EVENT_LIMIT
 from services.web.risk.constants import SECURITY_PERSON_KEY
 from services.web.risk.models import Risk
+from services.web.risk.utils.event_time import format_event_time
 
 logger = logging.getLogger("celery")
 
@@ -208,16 +208,18 @@ def load_risk_events(risk: Risk, limit: int = BKSEC_RENDER_EVENT_LIMIT) -> List[
         response = EventHandler.search_event(
             namespace=namespace,
             risk=risk,
-            start_time=risk.event_time.isoformat(),
-            end_time=ceil_to_second(risk.event_end_time or timezone.now()).isoformat(),
+            start_time=risk.event_time.replace(microsecond=0).isoformat(),
+            end_time=(risk.event_end_time or timezone.now()).replace(microsecond=0).isoformat(),
             page=1,
             page_size=limit,
             raw_event_id=risk.raw_event_id,
             strategy_id=str(risk.strategy_id),
         )
         events = response.get("results", []) if isinstance(response, dict) else []
-        # 事件按时间升序，保证 latest/默认取值语义正确（事件无 event_time 字段，用落库时间戳排序）
-        return sorted(events, key=lambda ev: str(ev.get("dtEventTimeStamp") or ev.get("dtEventTime") or ""))
+        for event in events:
+            event["event_time"] = format_event_time(event)
+        # SQL 已按毫秒和事件 ID 倒序截取最近 N 条，逆序后模板末项与详情首项一致。
+        return list(reversed(events))
     except Exception as err:  # NOCC:broad-except(渲染降级)
         logger.exception("[BkSecRender] Load events failed, risk_id=%s err=%s", getattr(risk, "risk_id", ""), err)
         return []
