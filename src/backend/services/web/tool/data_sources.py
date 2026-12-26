@@ -190,31 +190,62 @@ class ToolDataSources(ToolInputPermissionMixin):
             available.append(source)
         return available
 
-    # 候选查询只检查来源、范围及所需参数。执行时按依赖顺序重查选值，防止使用已失效的父候选。
     def query_draft(self, source_uid, values):
+        """管理草稿没有已保存的字段绑定，仅按数据源声明解析参数。"""
         self._authorize_sources([source_uid])
         source = self._get_source(source_uid)
-        return self._query(source, values, source.name)
+        return self._query(source, self._params(source, values, source.name), source.name)
 
-    def query_field(self, tool, raw_name, values, username):
-        """用已保存工具的字段定位数据源，调用方只提供当前依赖值。"""
+    def query_field(self, tool, raw_name, values, username, *, parent_values=None):
+        """正式候选和执行都先验证上级选值，避免在下级查询中跳过上级的范围限制。"""
         fields = self._fields(tool.config)
         field = fields.get(raw_name)
         if not isinstance(field, ApiDynamicSelectInputVariable):
             raise ToolDataSourceDoesNotExist()
         self._authorize_sources([field.data_source.uid], tool_uid=tool.uid)
-        self._check_field(field, fields, set(), {})
+        parents = {}
+        self._check_field(field, fields, set(), parents)
+        parents.pop(raw_name)
         bindings = field.data_source.param_bindings
         if values.keys() - bindings.keys():
             raise _field_error(raw_name, gettext("含有工具未绑定的数据源参数"))
-        # 参数名由数据源定义，权限按工具字段判断。省略可选依赖也要校验，避免清空隐藏条件。
-        variables = [
-            {"raw_name": name, "value": values.get(param)}
-            for param, name in bindings.items()
-            if not fields[name].is_show
-        ]
-        self._validate_input_defaults(tool, variables, username)
-        return self._query(self._get_source(field.data_source.uid), values, field.raw_name)
+        source = self._get_source(field.data_source.uid)
+        params = self._params(source, values, raw_name)
+
+        # 同一表单字段可绑定多个 SQL 参数，校验和查询必须使用同一个值。
+        inputs = {}
+        for param, name in bindings.items():
+            value = values.get(param)
+            if name in inputs and (type(inputs[name]) is not type(value) or inputs[name] != value):
+                raise _field_error(name, gettext("同一字段的依赖值不一致"))
+            inputs[name] = value
+        self._complete_parent_inputs(tool, parents, fields, inputs, parent_values or {})
+        hidden = [{"raw_name": name, "value": value} for name, value in inputs.items() if not fields[name].is_show]
+        self._validate_input_defaults(tool, hidden, username)
+        for parent in parents.values():
+            if not parent.is_empty(inputs.get(parent.raw_name)):
+                self._validate_selection(parent, inputs)
+        return self._query(source, params, raw_name)
+
+    def _complete_parent_inputs(self, tool, parents, fields, inputs, parent_values):
+        """从选中的父字段逐层补足间接依赖，未选的可选分支不触发查询。"""
+        scene_id = str(next(iter(self._scene_ids))) if len(self._scene_ids) == 1 else None
+        overrides = (tool.config.get("default_value_overrides") or {}).get("scenes", {}).get(scene_id, {})
+        remaining = dict(parent_values)
+        for parent in reversed(parents.values()):
+            if parent.is_empty(inputs.get(parent.raw_name)):
+                continue
+            for name in parent.data_source.param_bindings.values():
+                if name in inputs:
+                    continue
+                dependency = fields[name]
+                if dependency.is_show:
+                    inputs[name] = remaining.pop(name, None)
+                else:
+                    # 隐藏的间接依赖不采信请求补值，仍交给正式执行的默认值权限校验。
+                    inputs[name] = overrides.get(name, dependency.default_value)
+        if remaining:
+            raise _field_error(next(iter(remaining)), gettext("只能补充上级候选所需的可见字段"))
 
     def validate_config(self, config, tool_uid=None, *, tool_binding=None):
         """检查数据源交集与字段绑定，返回可按父字段优先重验的顺序。"""
@@ -254,16 +285,20 @@ class ToolDataSources(ToolInputPermissionMixin):
                 if field.required:
                     raise _field_error(field.raw_name, gettext("缺少必填选项"))
                 continue
-            dependencies = {
-                parameter: values.get(raw_name) for parameter, raw_name in field.data_source.param_bindings.items()
-            }
-            candidates = self._query(self._get_source(field.data_source.uid), dependencies, field.raw_name)
-            # JSON 数字可直接比较，布尔值与数字分开，避免 Python 将 true 当作 1。
-            if not any(
-                item["value"] == selected and isinstance(item["value"], bool) == isinstance(selected, bool)
-                for item in candidates
-            ):
-                raise _field_error(field.raw_name, gettext("所选值已失效，请重新选择"))
+            self._validate_selection(field, values)
+
+    def _validate_selection(self, field, values):
+        selected = values[field.raw_name]
+        dependencies = {param: values.get(name) for param, name in field.data_source.param_bindings.items()}
+        source = self._get_source(field.data_source.uid)
+        params = self._params(source, dependencies, field.raw_name)
+        candidates = self._query(source, params, field.raw_name)
+        # JSON 数字可直接比较，布尔值与数字分开，避免 Python 将 true 当作 1。
+        if not any(
+            item["value"] == selected and isinstance(item["value"], bool) == isinstance(selected, bool)
+            for item in candidates
+        ):
+            raise _field_error(field.raw_name, gettext("所选值已失效，请重新选择"))
 
     @staticmethod
     def _fields(config):
@@ -380,9 +415,8 @@ class ToolDataSources(ToolInputPermissionMixin):
             render_candidate_sql(source.sql_template, self._params(source, example, source.name), source.name)
         return platform_dependencies(schema.values())
 
-    def _query(self, source, values, field):
-        """只读查询已授权来源，候选仅投影原值与展示文本。"""
-        params = self._params(source, values, field)
+    def _query(self, source, params, field):
+        """使用已校验的 SQL 参数查询已授权来源，候选仅投影原值与展示文本。"""
         cache_key = (source.uid, json.dumps(params, sort_keys=True, ensure_ascii=False))
         if cache_key in self._candidates:
             return self._candidates[cache_key]

@@ -206,6 +206,8 @@ def test_candidate_and_attachment_have_distinct_content_contracts(schema):
     candidate = paths[f"{TOOL_PATH}/data_sources/query/"]["post"]
     body = _component(schema, candidate["requestBody"]["content"]["application/json"]["schema"])
     assert {"scene_id", "scope_id", "scope_type", "data_source_uid", "uid", "raw_name"} <= set(body["properties"])
+    assert body["properties"]["parent_values"]["type"] == "object"
+    assert "parent_values" not in body["required"]
     assert set(_component(schema, _response_data(candidate))["properties"]) == {"items"}
 
     attachment = paths[f"{TOOL_PATH}/execution_attachments/{{attachment_id}}/"]["get"]

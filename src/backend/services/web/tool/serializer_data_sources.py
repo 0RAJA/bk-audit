@@ -94,6 +94,7 @@ class ToolDataSourceQueryRequestSerializer(ToolManagementRequestSerializer, Opti
     raw_name = serializers.CharField(required=False)
     data_source_uid = serializers.UUIDField(required=False)
     params = serializers.DictField()
+    parent_values = serializers.DictField(required=False, help_text="仅正式候选。按工具 raw_name 补充上级候选需要、且 params 未绑定的可见字段值。")
 
     def to_internal_value(self, data):
         # 草稿按管理入口查询，即使页面附带浏览范围，也不能影响鉴权或校验。
@@ -113,6 +114,8 @@ class ToolDataSourceQueryRequestSerializer(ToolManagementRequestSerializer, Opti
                 raise serializers.ValidationError({"scope_type": "已保存工具查询必须指定当前范围。"})
         elif "data_source_uid" not in attrs:
             raise serializers.ValidationError({"data_source_uid": "草稿查询必须指定数据源 UID。"})
+        elif "parent_values" in attrs:
+            raise serializers.ValidationError({"parent_values": "仅已保存工具查询支持补充上级依赖。"})
         return attrs
 
 
