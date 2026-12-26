@@ -263,6 +263,34 @@ class TestRiskSearch(TestCase):
         self.assertEqual(result["items"][0]["event_data"], {"port": 80})
         self.assertNotIn("sql", result)
 
+    def test_event_filters_preserve_text_and_match_only_synced_events(self):
+        self.risk("pending", manual_synced=False)
+        for op, value, expected in (
+            ("=", " ls ", "' ls '"),
+            ("CONTAINS", " admin ", "'% admin %'"),
+            ("IN", [" admin ", "root "], "IN (' admin ', 'root ')"),
+            ("NOT IN", [" admin ", "root "], "IN (' admin ', 'root ')"),
+        ):
+            filters = [{"field": "port", "display_name": "端口", "operator": op, "value": value}]
+            with self.subTest(op=op), mock.patch(
+                "bk_resource.api.bk_base.query_sync", return_value={"list": [{"count": 0}]}
+            ) as query:
+                data = MCPListRisks().request(event_filters=filters, sort=["-event_data.port"])
+                self.assertEqual(data["total"], 0)
+                self.assertEqual(data["items"], [])
+                self.assertIn(expected, query.call_args.kwargs["sql"])
+        self.assertEqual(MCPListRisks().request()["total"], 1)
+
+    def test_event_time_list_uses_each_timestamp(self):
+        valid = ["2026-08-11 10:00:00", "2026-08-11 10:00:01"]
+        condition = {"field": "event_time", "display_name": "事件发生时间", "operator": "IN", "value": valid}
+        self.assertEqual(ListRisksRequest(event_filters=[condition]).event_filters[0].value, valid)
+        for value in (["2026-08-11 10:00:00", "2026-02-30 00:00:00"], ["2026-08-11T10:00:00"], [1]):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                ListRisksRequest(event_filters=[dict(condition, value=value)])
+        with self.assertRaises(ValidationError):
+            ListRisksRequest(event_filters=[dict(condition, field="port", value=["a", "  "])])
+
     @override_settings(MCP_RISK_MAX_PAGE_SIZE=100)
     def test_invalid_options(self):
         for request in (

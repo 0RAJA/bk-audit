@@ -636,9 +636,13 @@ class ListRisk(RiskMeta):
         event_filters: List[Dict[str, Any]],
         thedate_range: Optional[Tuple[str, str]] = None,
         pagination_class=None,
+        *,
+        prepend_unsynced=True,
     ):
         pagination_class = pagination_class or api_settings.DEFAULT_PAGINATION_CLASS
-        manual_helper = ManualUnsyncedRiskPrepender(base_queryset, order_fields, self._apply_ordering)
+        manual_helper = ManualUnsyncedRiskPrepender(
+            base_queryset if prepend_unsynced else None, order_fields, self._apply_ordering
+        )
         manual_unsynced_count = manual_helper.count()
         resolver = BkBaseFieldResolver(order_fields, event_filters, self._duplicate_event_field_map)
         value_fields = resolver.resolve_value_fields(

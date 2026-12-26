@@ -30,6 +30,7 @@ from services.web.risk.serializers import ListEventResponseSerializer
 
 # ES 的 top_hits 默认内层窗口为 100，后续页按上次排序键继续，避免放大 from + size。
 _INNER_WINDOW = 100
+_RISKS_PER_BATCH = 50
 _EVENT_FIELDS = [field.field_name for field in EventMappingFields().fields] + ["dtEventTimeStamp"]
 # HitsFormatter 依赖系统和资源/动作标识匹配脱敏规则，这些字段只用于匹配，不进入事件响应。
 _SOURCE_FIELDS = _EVENT_FIELDS + ["system_id", "resource_type_id", "action_id"]
@@ -321,8 +322,8 @@ def list_risk_events(params, risks):
     keys = list(windows)
     parser = SearchDataParser()
     validator = ListEventResponseSerializer()
-    for index in range(0, len(keys), 50):
-        batch = {key: windows[key] for key in keys[index : index + 50]}
+    for index in range(0, len(keys), _RISKS_PER_BATCH):
+        batch = {key: windows[key] for key in keys[index : index + _RISKS_PER_BATCH]}
         totals, records = _fetch_batch(target, batch, params)
         hits = [hit for rows in records.values() for hit in rows]
         parsed = iter(validator.validate_results(parser.parse_data(hits))) if hits else iter(())

@@ -16,6 +16,7 @@ We undertake not to change the open source license (MIT license) applicable
 to the current version of the project delivered to anyone in the future.
 """
 
+import re
 from types import SimpleNamespace
 from typing import Annotated, Any, Literal
 
@@ -64,14 +65,17 @@ __all__ = [
 ]
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-Scalar = NonBlank | StrictInt | StrictFloat | StrictBool
+# 事件值是查询字面量，裁剪首尾空格会改变等值、包含和集合谓词。
+Scalar = Annotated[str, StringConstraints(min_length=1)] | StrictInt | StrictFloat | StrictBool
 
 
 class EventFilter(MCPRequest):
     field: NonBlank = Field(description="使用概览返回的 field_name，例如 client_ip")
     display_name: NonBlank = Field(description="与事件字段配置一致的显示名")
     operator: EventFilterOperator
-    value: Scalar | list[Scalar] = Field(description="IN、NOT IN 传非空数组，其余操作符传单值")
+    value: Scalar | list[Scalar] = Field(
+        description="IN、NOT IN 传非空数组，其余操作符传单值。文本保留首尾空格，event_time 按 YYYY-MM-DD HH:mm:ss 传入。"
+    )
     type: Literal["basic_event_field"] | None = Field(default=None, description="仅基本事件字段传 basic_event_field")
 
     @model_validator(mode="after")
@@ -85,7 +89,22 @@ class EventFilter(MCPRequest):
                 raise ValueError("IN、NOT IN 需要非空数组")
         elif isinstance(self.value, list):
             raise ValueError("多值条件请使用 IN 或 NOT IN")
-        serializer = EventFieldFilterItemSerializer(data=self.model_dump(mode="json", exclude_none=True))
+        values = self.value if isinstance(self.value, list) else [self.value]
+        if any(isinstance(value, str) and not value.strip() for value in values):
+            raise ValueError("事件筛选值不能为空白")
+        condition = self.model_dump(mode="json", exclude_none=True)
+        if self.field == EventBasicField.EVENT_TIME:
+            # BKBase 按 dtEventTime 文本比较，避免将时区偏移或毫秒直接拼入谓词。
+            if any(
+                not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", value)
+                for value in values
+            ):
+                raise ValueError("event_time 需要 YYYY-MM-DD HH:mm:ss 格式")
+            serializer = EventFieldFilterItemSerializer(
+                data=[dict(condition, value=value) for value in values], many=True
+            )
+        else:
+            serializer = EventFieldFilterItemSerializer(data=condition)
         if not serializer.is_valid():
             raise ValueError(str(serializer.errors))
         return self
@@ -146,7 +165,7 @@ class ListRisksRequest(RiskScope):
     event_filters: list[EventFilter] = Field(
         default_factory=list,
         description='关联事件条件取交集，同字段多值可用 IN。例如 [{"field":"port","display_name":"端口","operator":"IN","value":[80,443]}]。'
-        '未指定起点时按产品默认检索近 180 天事件分区。',
+        '只统计实际匹配事件的风险。未指定起点时按产品默认检索近 180 天事件分区。',
     )
     sort: list[NonBlank] = Field(
         default=["-event_time"],
@@ -234,6 +253,8 @@ def _retrieve(params, resource, queryset):
         rows, page, _ = resource.retrieve_via_bkbase(
             base_queryset=queryset,
             event_filters=filters,
+            # MCP 只统计实际命中事件的风险，不沿用 Web 手工录入中的置顶占位。
+            prepend_unsynced=False,
             thedate_range=resource._extract_thedate_range(params.filters()),
             **kwargs,
         )
