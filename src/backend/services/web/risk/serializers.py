@@ -34,6 +34,7 @@ from core.utils.distutils import strtobool
 from core.utils.time import mstimestamp_to_date_string
 from services.web.common.constants import ScopeQueryField
 from services.web.common.serializers import OptionalScopeQuerySerializer
+from services.web.query.constants import SEARCH_MAX_LIMIT
 from services.web.query.utils.es_search import reject_es_target_fields
 from services.web.risk.constants import (
     RAW_EVENT_ID_REMARK,
@@ -202,7 +203,7 @@ class ListEventRequestSerializer(serializers.Serializer):
     start_time = serializers.CharField(label=gettext_lazy("Start Time"))
     end_time = serializers.CharField(label=gettext_lazy("End Time"))
     page = serializers.IntegerField(label=gettext_lazy("Page"), min_value=1)
-    page_size = serializers.IntegerField(label=gettext_lazy("Page Size"), min_value=1)
+    page_size = serializers.IntegerField(label=gettext_lazy("Page Size"), min_value=1, max_value=SEARCH_MAX_LIMIT)
     risk_id = serializers.CharField(label=gettext_lazy("Risk ID"))
 
     def to_internal_value(self, data: dict) -> dict:

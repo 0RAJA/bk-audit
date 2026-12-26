@@ -44,6 +44,7 @@ from django.utils import timezone
 from apps.meta.models import GlobalMetaConfig
 from apps.meta.utils.saas import get_saas_url
 from core.render import jinja2_environment
+from core.utils.time import ceil_to_second
 from services.web.risk.bksec.constants import BKSEC_RENDER_EVENT_LIMIT
 from services.web.risk.constants import SECURITY_PERSON_KEY
 from services.web.risk.models import Risk
@@ -204,16 +205,11 @@ def load_risk_events(risk: Risk, limit: int = BKSEC_RENDER_EVENT_LIMIT) -> List[
         namespace = getattr(strategy, "namespace", "") if strategy else ""
         if not namespace:
             return []
-        # 时间窗口按本地时区格式化：检索侧按本地时间解释，直接 strftime 会输出 UTC 数值导致整体偏移
-        start_time = timezone.localtime(risk.event_time)
-        end_time = timezone.localtime(risk.event_end_time or timezone.now())
-        # 零宽窗口兜底：单事件风险 event_end_time == event_time，秒级格式化丢毫秒会把事件自身排除
-        if end_time <= start_time:
-            end_time = start_time + datetime.timedelta(seconds=1)
         response = EventHandler.search_event(
             namespace=namespace,
-            start_time=start_time.strftime(TIME_DISPLAY_FORMAT),
-            end_time=end_time.strftime(TIME_DISPLAY_FORMAT),
+            risk=risk,
+            start_time=risk.event_time.isoformat(),
+            end_time=ceil_to_second(risk.event_end_time or timezone.now()).isoformat(),
             page=1,
             page_size=limit,
             raw_event_id=risk.raw_event_id,
