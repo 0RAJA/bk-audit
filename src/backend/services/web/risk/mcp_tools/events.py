@@ -29,6 +29,7 @@ from services.web.risk.mcp_tools.exceptions import RiskQueryFailed
 from services.web.risk.models import Risk
 from services.web.risk.serializers import ListEventResponseSerializer
 
+_RISKS_PER_BATCH = 50
 _EVENT_FIELDS = [field.field_name for field in EventMappingFields().fields] + ["dtEventTimeStamp"]
 
 
@@ -266,8 +267,8 @@ def list_risk_events(params, risks):
     keys = list(windows)
     parser = SearchDataParser()
     validator = ListEventResponseSerializer()
-    for index in range(0, len(keys), 50):
-        batch = {key: windows[key] for key in keys[index : index + 50]}
+    for index in range(0, len(keys), _RISKS_PER_BATCH):
+        batch = {key: windows[key] for key in keys[index : index + _RISKS_PER_BATCH]}
         totals, records = _fetch_batch(batch, strategies, params)
         hits = [hit for rows in records.values() for hit in rows]
         parsed = iter(validator.validate_results(parser.parse_data(hits))) if hits else iter(())

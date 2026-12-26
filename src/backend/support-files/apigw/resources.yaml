@@ -1159,7 +1159,7 @@ paths:
               type: string
               description: 风险包含的事件类型
             event_filters:
-              description: 关联事件条件取交集，同字段多值可用 IN。例如 [{"field":"port","display_name":"端口","operator":"IN","value":[80,443]}]。未指定起点时按产品默认检索近
+              description: 关联事件条件取交集，同字段多值可用 IN。例如 [{"field":"port","display_name":"端口","operator":"IN","value":[80,443]}]。只统计实际匹配事件的风险。未指定起点时按产品默认检索近
                 180 天事件分区。
               items:
                 additionalProperties: false
@@ -1187,7 +1187,7 @@ paths:
                     - <
                     type: string
                   value:
-                    description: IN、NOT IN 传非空数组，其余操作符传单值 允许 string、integer、number、boolean、array，由服务端严格校验。
+                    description: IN、NOT IN 传非空数组，其余操作符传单值。文本保留首尾空格，event_time 按 YYYY-MM-DD HH:mm:ss 传入。 允许 string、integer、number、boolean、array，由服务端严格校验。
                   type:
                     x-nullable: true
                     enum:
