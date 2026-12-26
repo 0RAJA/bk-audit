@@ -363,13 +363,15 @@ class ScopePermission:
                 ]
                 allowed = self._batch_allowed(action, resources)
                 allowed.update(System.get_managed_system_ids(self.username))
-                # 具体系统原有的 System.is_manager 也承认尚未同步到 System 表的 IAM V3 角色。
+                # 与 System.is_manager 一致，V3 兼容尚未入库的系统，V4 忽略为回切保留的旧角色。
                 allowed.update(
-                    SystemRole.objects.filter(
+                    SystemRole.for_current_backend()
+                    .filter(
                         system_id__in=system_ids,
                         username=self.username,
                         role=IAM_MANAGER_ROLE,
-                    ).values_list("system_id", flat=True)
+                    )
+                    .values_list("system_id", flat=True)
                 )
                 for scope in system_scopes:
                     self._system_ids_cache[(scope.scope_type, scope.scope_id, action.id)] = (

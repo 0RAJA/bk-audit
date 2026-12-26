@@ -4,6 +4,8 @@ MySQL 保存执行状态和下一次到期时间。Celery Beat 定期派发扫�
 
 ## 调度与恢复
 
+多租户按实例部署。上线前确认同一实例的 Web、Beat 和 Worker 使用同一套数据库、Redis 和 RabbitMQ vhost，并与其他租户隔离。轮询消息只携带执行主键，实例间共用队列可能导致其他实例的 Worker 消费消息，混用 Redis 也会让扫描锁相互阻塞。
+
 | 配置 | 默认值 | 作用 |
 | --- | --- | --- |
 | `BKAPP_API_TOOL_PREVIEW_CONTENT_TYPES` | `text/markdown,text/html,text/plain,application/json,image/png,image/jpeg,image/gif,image/webp` | 逗号分隔的 MIME 类型列表，覆盖默认值，忽略大小写和首尾空格。显式留空关闭全部预览。仅配置前端可渲染且允许浏览器内联打开的类型。 |

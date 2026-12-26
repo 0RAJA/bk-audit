@@ -17,6 +17,8 @@ from django.urls import resolve
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
 
+from apps.meta.constants import IAM_MANAGER_ROLE
+from apps.meta.models import System, SystemRole
 from apps.permission.handlers.actions import ActionEnum
 from core.exporter.report import ReportDocumentExporter, ReportExportError
 from services.web.scene.constants import (
@@ -520,6 +522,33 @@ def test_history_filters_many_distinct_tools_with_bounded_queries(history_scope)
     assert response.data["total"] == 19
     assert len(response.data["results"]) == 2
     assert len(queries) <= 14
+
+
+@pytest.mark.django_db
+def test_system_history_uses_only_current_backend_manager_roles(history_scope, settings):
+    tool, scene, _, _ = history_scope
+    ResourceBinding.objects.filter(resource_id=tool.uid).update(visibility_type=VisibilityScope.ALL_SYSTEMS)
+    system_id = "history-system"
+    record = _execution(tool, scene, scope_type="system", scope_id=system_id)
+    attachment = ToolExecutionAttachment.objects.create(
+        execution=record, storage_key="private-key", filename="report.md", content_type="text/markdown", size_bytes=5
+    )
+    SystemRole.objects.create(system_id=system_id, username=OPERATOR, role=IAM_MANAGER_ROLE)
+
+    # V3 的角色同步可以先于系统入库，切换到 V4 后历史角色仅供回切。
+    settings.IAM_PERMISSION_BACKEND = "v3"
+    assert _get("executions/").data["total"] == 1
+    assert _get(f"executions/{record.uid}/").status_code == 200
+
+    system = System.objects.create(system_id=system_id, namespace=NAMESPACE, managers=[])
+    settings.IAM_PERMISSION_BACKEND = "v4"
+    assert _get("executions/").data["total"] == 0
+    assert _get(f"executions/{record.uid}/").status_code == 404
+    assert _get(f"execution_attachments/{attachment.uid}/").status_code == 404
+
+    system.managers = [OPERATOR]
+    system.save(update_fields=["managers"])
+    assert _get(f"executions/{record.uid}/").status_code == 200
 
 
 @pytest.mark.django_db
