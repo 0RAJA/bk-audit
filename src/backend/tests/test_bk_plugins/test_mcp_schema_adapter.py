@@ -1,0 +1,68 @@
+"""验证新工具的动态定义与静态网关文件一致，不接管旧 MCP 资源。"""
+
+from unittest.mock import patch
+
+import yaml
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import SimpleTestCase
+from pydantic import BaseModel, Field
+
+from apps.audit.management.commands.generate_mcp_resources import (
+    RESOURCES,
+    generate_sections,
+    render_resources,
+)
+from core.mcp.schema_adapter import inline_schema, swagger_schema
+
+
+class TestMCPAdapter(SimpleTestCase):
+    def test_gateway_contract_matches_live_routes(self):
+        content = RESOURCES.read_text(encoding="utf-8")
+        self.assertEqual(render_resources(content), content)
+        actual = yaml.safe_load(content)
+        sections = generate_sections()
+        self.assertEqual(len(sections["paths"]), 8)
+        for section, entries in sections.items():
+            for key, entry in entries.items():
+                self.assertEqual(actual[section][key], entry)
+        generated = yaml.safe_dump(sections)
+        for token in ("anyOf:", "oneOf:", "default: null", "nullable: null", "$defs:"):
+            self.assertNotIn(token, generated)
+        body = sections["paths"]["/mcp/risk/list_risks/"]["post"]["parameters"][0]["schema"]["properties"]
+        self.assertIn("pending_confirm(待确认", body["statuses"]["description"])
+        self.assertIn("processed", body["view_type"]["enum"])
+        self.assertIn("pushed_unknown", body["bksec_ticket_statuses"]["items"]["enum"])
+        self.assertNotIn("enum", body["sort"]["items"])
+        self.assertIn("event_data.", body["sort"]["description"])
+        self.assertNotIn("enum", body["fields"]["items"])
+        self.assertIn("服务端严格校验", body["event_filters"]["items"]["properties"]["value"]["description"])
+
+    def test_check_fails_without_rewriting_manual_content(self):
+        with patch("apps.audit.management.commands.generate_mcp_resources.RESOURCES") as path:
+            path.read_text.return_value = RESOURCES.read_text(encoding="utf-8").replace(
+                "operationId: mcp_list_risks", "operationId: changed"
+            )
+            with self.assertRaises(CommandError):
+                call_command("generate_mcp_resources", check=True)
+            path.write_text.assert_not_called()
+
+    def test_openapi_nullable_and_scalar_union(self):
+        class Child(BaseModel):
+            title: str | None = None
+            value: int | str
+            count: int = Field(1, gt=0)
+
+        class Parent(BaseModel):
+            items: list[Child]
+
+        model = inline_schema(Parent.model_json_schema())
+        fields = model["properties"]["items"]["items"]["properties"]
+        self.assertTrue(fields["title"]["nullable"])
+        self.assertEqual(fields["count"]["minimum"], 0)
+        self.assertIs(fields["count"]["exclusiveMinimum"], True)
+        self.assertIn("anyOf", fields["value"])
+        converted = swagger_schema(model)["properties"]["items"]["items"]["properties"]
+        self.assertEqual(converted["title"], {"type": "string", "x-nullable": True})
+        self.assertNotIn("type", converted["value"])
+        self.assertIn("integer、string", converted["value"]["description"])

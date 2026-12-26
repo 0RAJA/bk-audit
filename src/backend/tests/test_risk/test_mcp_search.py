@@ -1,0 +1,285 @@
+# -*- coding: utf-8 -*-
+"""
+TencentBlueKing is pleased to support the open source community by making
+蓝鲸智云 - 审计中心 (BlueKing - Audit Center) available.
+Copyright (C) 2023 THL A29 Limited,
+a Tencent company. All rights reserved.
+Licensed under the MIT License (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at http://opensource.org/licenses/MIT
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on
+an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+either express or implied. See the License for the
+specific language governing permissions and limitations under the License.
+We undertake not to change the open source license (MIT license) applicable
+to the current version of the project delivered to anyone in the future.
+"""
+
+from datetime import timedelta
+from unittest import mock
+
+from django.conf import settings
+from django.db.models import Q
+from django.test import override_settings
+from django.utils import timezone
+from pydantic import ValidationError
+
+from apps.meta.models import Tag
+from apps.permission.handlers.actions import ActionEnum
+from services.web.common.scope_permission import ScopePermission
+from services.web.risk.constants import (
+    BkSecPushStatus,
+    BkSecTicketStatus,
+    RiskDisplayStatus,
+    RiskViewType,
+    bksec_ticket_status_filter,
+    resolve_bksec_ticket_status,
+)
+from services.web.risk.mcp_tools.search import GetRiskOverviewRequest, ListRisksRequest
+from services.web.risk.models import Risk, TicketNode, TicketPermission, UserType
+from services.web.risk.resources.mcp import MCPGetRiskOverview, MCPListRisks
+from services.web.risk.resources.risk import ListRisk
+from services.web.scene.models import Scene
+from services.web.strategy_v2.models import Strategy, StrategyTag
+from tests.base import TestCase
+
+
+class TestRiskSearch(TestCase):
+    def setUp(self):
+        super().setUp()
+        self.scene = Scene.objects.create(name="查询场景")
+        self.strategy = Strategy.objects.create(
+            namespace=settings.DEFAULT_NAMESPACE,
+            strategy_name="访问异常",
+            event_data_field_configs=[
+                {"field_name": "port", "display_name": "端口"},
+                {"field_name": "secret", "display_name": "内部", "is_show": False},
+            ],
+        )
+        self.now = timezone.now().replace(microsecond=0)
+        self.enterContext(mock.patch("services.web.risk.resources.mcp.get_request_username", return_value="tester"))
+        self.iam = self.enterContext(mock.patch.object(Risk, "iam_risk_filter", return_value=Q()))
+        self.scene_ids = self.enterContext(
+            mock.patch.object(ScopePermission, "get_scene_ids", return_value=[self.scene.pk])
+        )
+
+    def risk(self, pk, **overrides):
+        values = dict(strategy=self.strategy, event_time=self.now, scene_id=self.scene.pk, risk_level="HIGH")
+        values.update(overrides)
+        return Risk.objects.create(risk_id=pk, raw_event_id=pk, **values)
+
+    def test_view_permissions_and_counts(self):
+        self.iam.return_value = Q(pk__in=["visible", "confirm", "outside"])
+        self.risk("visible")
+        self.risk("outside", scene_id=None)
+        self.risk(
+            "confirm",
+            display_status=RiskDisplayStatus.PENDING_CONFIRM,
+            confirmer=["tester"],
+            current_operator=["tester"],
+            notice_users=["tester"],
+        )
+        self.risk("local", current_operator=["tester"], notice_users=["tester"])
+        self.risk("no-ticket", current_operator=["tester"], notice_users=["tester"])
+        self.risk("history")
+        for pk in ("confirm", "local"):
+            for role in (UserType.OPERATOR, UserType.NOTICE_USER):
+                TicketPermission.objects.create(
+                    risk_id=pk, user="tester", action=ActionEnum.LIST_RISK.id, user_type=role
+                )
+        for pk in ("history", "visible", "local"):
+            TicketNode.objects.create(
+                risk_id=pk, operator="tester", action="RiskExperienceRecord", timestamp=1, is_test=pk == "visible"
+            )
+        expected = {
+            "all": {"visible", "outside", "confirm"},
+            "scene": {"visible"},
+            "todo": {"local"},
+            "watch": {"local"},
+            "processed": {"history"},
+            "confirm": {"confirm"},
+        }
+        for view, ids in expected.items():
+            with self.subTest(view=view):
+                result = MCPListRisks().request(view_type=view, fields=[])
+                self.assertEqual(result["total"], len(ids))
+                self.assertCountEqual(result["items"], [{"risk_id": pk} for pk in ids])
+        self.assertEqual(self.scene_ids.call_args.args[1], ActionEnum.VIEW_SCENE)
+        overview = MCPGetRiskOverview().request()
+        self.assertEqual(overview["summary"]["view_counts"], {k: len(v) for k, v in expected.items() if k != "scene"})
+        self.assertEqual(set(overview["schema_definitions"]["view_type"]), set(RiskViewType.values))
+        self.assertEqual(set(overview["schema_definitions"]["status"]), set(RiskDisplayStatus.values))
+        self.scene_ids.return_value = []
+        self.assertEqual(MCPGetRiskOverview().request(view_type="scene")["summary"]["total_risks"], 0)
+
+    def test_ticket_states_and_distributions(self):
+        other = Scene.objects.create(name="应用场景")
+        states = [
+            (BkSecPushStatus.NOT_PUSHED, True, BkSecTicketStatus.NOT_PUSHED),
+            (BkSecPushStatus.FAILED, False, BkSecTicketStatus.PUSH_FAILED),
+            (BkSecPushStatus.SUCCESS, False, BkSecTicketStatus.PUSHED_OPEN),
+            (BkSecPushStatus.SUCCESS, True, BkSecTicketStatus.PUSHED_FINISHED),
+            (BkSecPushStatus.SUCCESS, None, BkSecTicketStatus.PUSHED_UNKNOWN),
+        ]
+        for index, (push, finished, state) in enumerate(states):
+            self.risk(
+                state.value,
+                bksec_push_status=push,
+                bksec_ticket_finished=finished,
+                scene_id=other.pk if index == 0 else self.scene.pk,
+                has_report=index == 1,
+            )
+            self.assertEqual(resolve_bksec_ticket_status(push, finished), state)
+            self.assertEqual(Risk.objects.get(bksec_ticket_status_filter(state)).pk, state.value)
+        result = MCPGetRiskOverview().request(top_n=1, include_view_counts=False, include_schema_definitions=False)
+        self.assertNotIn("schema_definitions", result)
+        summary = result["summary"]
+        self.assertNotIn("view_counts", summary)
+        self.assertEqual(summary["total_risks"], 5)
+        self.assertEqual(summary["has_report_count"], 1)
+        self.assertEqual(summary["by_bksec_ticket_status"], dict.fromkeys(BkSecTicketStatus.values, 1))
+        self.assertEqual(
+            result["distributions"]["scenes"],
+            {
+                "total": 2,
+                "truncated": True,
+                "items": [{"id": self.scene.pk, "name": self.scene.name, "count": 4}],
+            },
+        )
+        result = MCPListRisks().request(
+            bksec_ticket_statuses=["pushed_unknown", "push_failed"], fields=["bksec_ticket_status"]
+        )
+        self.assertCountEqual(
+            result["items"], [{"risk_id": key, "bksec_ticket_status": key} for key in ("pushed_unknown", "push_failed")]
+        )
+
+    def test_full_filter_and_projection(self):
+        tag = Tag.objects.create(tag_name="访问")
+        StrategyTag.objects.create(strategy=self.strategy, tag=tag)
+        self.risk(
+            "A",
+            title="敏感访问",
+            event_content="甲乙丙丁",
+            operator=["owner"],
+            current_operator=["tester"],
+            notice_users=["watcher"],
+            event_type=["read"],
+            event_data={"port": 80, "secret": "hidden"},
+        )
+        self.risk("B", title="未命中", event_time=self.now + timedelta(days=1))
+        filters = dict(
+            scene_ids=[self.scene.pk],
+            strategy_ids=[self.strategy.pk],
+            tag_ids=[tag.pk],
+            risk_ids=["A", "B"],
+            statuses=["closed", "new"],
+            risk_levels=["HIGH"],
+            risk_labels=["normal"],
+            has_report=False,
+            operators=["unused", "owner"],
+            current_operators=["tester"],
+            notice_users=["watcher"],
+            title="访问",
+            event_content="甲乙",
+            event_type="read",
+            start_time=self.now.isoformat(),
+            end_time=(self.now + timedelta(days=1)).isoformat(),
+        )
+        data = MCPListRisks().request(**filters, event_content_max_length=2, fields=["event_content", "tags"])
+        self.assertEqual(
+            data,
+            {
+                "total": 1,
+                "page": 1,
+                "page_size": 20,
+                "returned_fields": ["risk_id", "event_content", "tags", "event_content_truncated"],
+                "items": [
+                    {
+                        "risk_id": "A",
+                        "event_content": "甲乙",
+                        "event_content_truncated": True,
+                        "tags": [{"tag_id": tag.pk, "tag_name": "访问"}],
+                    }
+                ],
+            },
+        )
+        full = MCPListRisks().request(**filters, event_content_max_length=0, include_event_data=True)
+        self.assertEqual(full["items"][0]["event_content"], "甲乙丙丁")
+        self.assertFalse(full["items"][0]["event_content_truncated"])
+        self.assertEqual(full["items"][0]["event_data"], {"port": 80})
+        self.assertEqual(set(full["items"][0]), set(full["returned_fields"]))
+        self.assertNotIn("sql", full)
+
+    def test_no_visible_risks_or_strategy_fields(self):
+        self.risk("hidden")
+        other = Strategy.objects.create(namespace=settings.DEFAULT_NAMESPACE, strategy_name="可查看策略")
+        self.risk("allowed", strategy=other)
+        self.iam.return_value = Q(pk="allowed")
+        with mock.patch("services.web.risk.mcp_tools.overview.ListEventFieldsByStrategy.perform_request") as fields:
+            result = MCPGetRiskOverview().request(
+                strategy_ids=[self.strategy.pk], include_event_fields_for_strategy_ids=[self.strategy.pk]
+            )
+            mixed = MCPGetRiskOverview().request(include_event_fields_for_strategy_ids=[self.strategy.pk])
+            fields.assert_not_called()
+        self.assertEqual(mixed["summary"]["total_risks"], 1)
+        self.assertEqual(mixed["strategy_event_fields"], [])
+        self.assertEqual(result["strategy_event_fields"], [])
+        self.assertEqual(result["summary"]["total_risks"], 0)
+        self.assertEqual(result["summary"]["has_report_count"], 0)
+        self.assertIsNone(result["summary"]["earliest_event_time"])
+        self.assertIsNone(result["summary"]["latest_event_time"])
+        self.assertEqual(result["summary"]["by_status"], dict.fromkeys(RiskDisplayStatus.values, 0))
+        for group in ("scenes", "strategies", "tags"):
+            self.assertEqual(result["distributions"][group], {"total": 0, "truncated": False, "items": []})
+        self.iam.return_value = Q(pk__in=[])
+        with mock.patch.object(ListRisk, "retrieve_via_bkbase") as retrieve:
+            data = MCPListRisks().request(
+                event_filters=[{"field": "operator", "display_name": "责任人", "operator": "=", "value": "tester"}]
+            )
+            retrieve.assert_not_called()
+        self.assertEqual(data["items"], [])
+        self.assertEqual(data["total"], 0)
+
+    def test_event_fields_and_bkbase(self):
+        self.risk("A")
+        overview = MCPGetRiskOverview().request(include_event_fields_for_strategy_ids=[self.strategy.pk])
+        self.assertIn("port", [item["field_name"] for item in overview["strategy_event_fields"]])
+        self.assertEqual(
+            MCPGetRiskOverview().request(include_event_fields_for_strategy_ids=[self.strategy.pk + 1])[
+                "strategy_event_fields"
+            ],
+            [],
+        )
+        row = Risk.prefetch_strategy_tags(Risk.objects.all()).get(pk="A")
+        row.filtered_event_data = {"port": 80, "extra": "ignored"}
+        page = mock.Mock()
+        page.page.paginator.count = 1
+        filters = [{"field": "port", "display_name": "端口", "operator": "IN", "value": [80, 443]}]
+        with mock.patch.object(ListRisk, "retrieve_via_bkbase", return_value=([row], page, ["sql"])) as retrieve:
+            result = MCPListRisks().request(event_filters=filters, sort=["-event_data.port"])
+        self.assertEqual(retrieve.call_args.kwargs["event_filters"], filters)
+        self.assertEqual(list(retrieve.call_args.kwargs["base_queryset"].values_list("pk", flat=True)), ["A"])
+        self.assertEqual(result["items"][0]["event_data"], {"port": 80})
+        self.assertNotIn("sql", result)
+
+    @override_settings(MCP_RISK_MAX_PAGE_SIZE=100)
+    def test_invalid_options(self):
+        for request in (
+            {"namespace": "other"},
+            {"index_set_id": 1},
+            {"storage_cluster_id": 1},
+            {"scroll": True},
+            {"fields": ["permission"]},
+            {"sort": ["strategy__configs"]},
+            {"sort": ["event_data.port"]},
+            {"statuses": ["invalid"]},
+            {"page_size": 101},
+            {"page_size": True},
+            {"start_time": "2026-02-02T00:00:00", "end_time": "2026-01-01T00:00:00"},
+            {"event_filters": [{"field": "port", "display_name": "端口", "operator": "=", "value": 80, "scroll": True}]},
+        ):
+            with self.subTest(request=request), self.assertRaises(ValidationError):
+                ListRisksRequest.model_validate(request)
+        with self.assertRaises(ValidationError):
+            GetRiskOverviewRequest.model_validate({"namespace": "other"})

@@ -508,7 +508,7 @@ class ListRiskBaseRequestSerializer(serializers.Serializer):
         allow_blank=True,
         required=False,
         help_text=gettext_lazy(
-            "风险状态：stand_by(录入中) / new(新) / await_deal(待处理) / "
+            "风险状态：stand_by(录入中) / new(新) / pending_confirm(待确认) / await_deal(待处理) / "
             "processing(处理中) / for_approve(自动处理审批中) / "
             "auto_process(套餐处理中) / closed(已关单)。"
             '\u201c待处理\u201d\u201c未处理\u201d→ await_deal（非 new）。'
@@ -586,7 +586,7 @@ class ListRiskBaseRequestSerializer(serializers.Serializer):
         label=gettext_lazy("关联事件字段筛选"),
         many=True,
         required=False,
-        help_text=gettext_lazy("关联事件字段筛选（结构见下）。" "先调用 list_event_fields_by_strategy_brief 获取可用字段，不要猜测字段名"),
+        help_text=gettext_lazy("关联事件字段筛选（结构见下）。" "请先查询对应策略的可用事件字段，不要猜测字段名"),
     )
     sort = serializers.ListField(
         child=serializers.CharField(),
