@@ -7,6 +7,66 @@ info:
 schemes:
   - http
 definitions:
+  # BEGIN generated MCP definitions
+  mcp_meta_query_error:
+    type: object
+    required:
+    - result
+    - code
+    - message
+    - request_id
+    - trace_id
+    - data
+    properties:
+      result:
+        type: boolean
+      code:
+        description: 2927003 目标场景不存在或不可访问；2927004 场景响应过大，请调小分页或减少场景和展开项。 允许 integer、string，由服务端严格校验。
+      message:
+        type: string
+        x-nullable: true
+      request_id:
+        type: string
+        x-nullable: true
+      trace_id:
+        type: string
+        x-nullable: true
+      data:
+        x-nullable: true
+        description: 普通错误为 null；IAM 权限错误沿用平台权限申请数据。
+      errors:
+        x-nullable: true
+        description: 可选诊断信息，不回显 SQL 或字段值；工具分支按 code 判断。
+  mcp_risk_query_error:
+    type: object
+    required:
+    - result
+    - code
+    - message
+    - request_id
+    - trace_id
+    - data
+    properties:
+      result:
+        type: boolean
+      code:
+        description: 2928001 参数或筛选条件不合法，2928002 风险不存在或无权访问，2928003 响应过大，2928004 查询超时，2928005 查询服务异常。权限错误沿用平台错误码。 允许 integer、string，由服务端严格校验。
+      message:
+        type: string
+        x-nullable: true
+      request_id:
+        type: string
+        x-nullable: true
+      trace_id:
+        type: string
+        x-nullable: true
+      data:
+        x-nullable: true
+        description: 普通错误为 null；IAM 权限错误沿用平台权限申请数据。
+      errors:
+        x-nullable: true
+        description: 可选诊断信息，不回显 SQL 或字段值；工具分支按 code 判断。
+  # END generated MCP definitions
   log_tool_error_response:
     type: object
     required: [result, code, message, request_id, trace_id, data]
@@ -192,6 +252,2476 @@ definitions:
       took_ms: {description: 本次查询执行耗时，单位毫秒。, type: integer}
       executed_at: {description: 查询执行时间，ISO 8601 带时区。, type: string}
 paths:
+  # BEGIN generated MCP paths
+  /mcp/meta/scenes/:
+    post:
+      operationId: mcp_list_audit_scenes
+      description: 分页列出当前用户可见的启用审计场景，包括零风险场景。可按名称或描述筛选，按场景 ID 倒序。 返回的 scene_id 可用于查询场景详情或筛选风险。活跃风险按场景绑定的有效策略统计。
+      tags: []
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          additionalProperties: false
+          properties:
+            keyword:
+              x-nullable: true
+              type: string
+              description: 按场景名称或描述做包含匹配，省略则列出所有可见场景。
+            page:
+              default: 1
+              description: 页码，从 1 开始。
+              minimum: 0
+              exclusiveMinimum: true
+              type: integer
+            page_size:
+              default: 20
+              description: 每页场景数，响应过大时请调小。
+              minimum: 0
+              exclusiveMinimum: true
+              type: integer
+          type: object
+      responses:
+        '200':
+          description: 查询成功
+          schema:
+            type: object
+            required:
+            - result
+            - code
+            - message
+            - request_id
+            - trace_id
+            - data
+            properties:
+              result:
+                type: boolean
+              code:
+                type: integer
+              message:
+                type: string
+                x-nullable: true
+              request_id:
+                type: string
+                x-nullable: true
+              trace_id:
+                type: string
+                x-nullable: true
+              data:
+                properties:
+                  scenes:
+                    items:
+                      properties:
+                        scene_id:
+                          type: integer
+                        name:
+                          type: string
+                        description:
+                          type: string
+                        status:
+                          enum:
+                          - enabled
+                          description: 只返回 enabled（启用）场景。
+                          type: string
+                        status_label:
+                          type: string
+                        my_roles:
+                          description: IAM 授权角色，manager 为场景管理员，user 为使用者，platform_admin 为平台管理员。
+                          items:
+                            enum:
+                            - manager
+                            - user
+                            - platform_admin
+                            type: string
+                          type: array
+                        is_all_systems:
+                          type: boolean
+                        system_count:
+                          description: 全系统场景统计已接入系统数量，其他场景统计绑定系统数量。
+                          type: integer
+                        table_count:
+                          type: integer
+                        strategy_count:
+                          type: integer
+                        active_risk_count:
+                          description: 按场景绑定策略统计，具体口径见 active_risk_count_basis。
+                          type: integer
+                        active_risk_count_basis:
+                          default: 按场景绑定有效策略汇总的近 6 个月活跃风险数，与产品场景详情页一致。
+                          type: string
+                      required:
+                      - scene_id
+                      - name
+                      - description
+                      - status
+                      - status_label
+                      - my_roles
+                      - is_all_systems
+                      - system_count
+                      - table_count
+                      - strategy_count
+                      - active_risk_count
+                      - active_risk_count_basis
+                      type: object
+                    type: array
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+                  has_more:
+                    type: boolean
+                required:
+                - scenes
+                - total
+                - page
+                - page_size
+                - has_more
+                type: object
+        '400':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_meta_query_error'
+        '403':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_meta_query_error'
+        '404':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_meta_query_error'
+        '413':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_meta_query_error'
+      x-bk-apigateway-resource:
+        isPublic: true
+        allowApplyPermission: true
+        matchSubpath: false
+        backend:
+          type: HTTP
+          method: post
+          path: /api/v1/mcp_user/meta/scenes/
+          matchSubpath: false
+          timeout: 0
+          upstreams: {}
+          transformHeaders: {}
+        authConfig:
+          appVerifiedRequired: true
+          userVerifiedRequired: true
+          resourcePermissionRequired: true
+        disabledStages: []
+        descriptionEn: null
+  /mcp/meta/scene_details/:
+    post:
+      operationId: mcp_get_audit_scene_details
+      description: 按一个或多个场景 ID 获取关联系统、数据表、有效策略和成员概况，按需展开使用者名单。 单查不可访问的场景返回 404，批量查询通过 missing_or_unauthorized_scene_ids
+        汇总不可访问的场景。
+      tags: []
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          additionalProperties: false
+          properties:
+            scene_ids:
+              description: 场景 ID 列表，按首次出现的顺序去重。
+              items:
+                minimum: 0
+                exclusiveMinimum: true
+                type: integer
+              minItems: 1
+              type: array
+            include_systems:
+              default: true
+              description: 展开关联系统。全系统场景请用 mcp_list_audit_systems 查询。
+              type: boolean
+            include_tables:
+              default: true
+              description: 展开关联的非日志数据表。
+              type: boolean
+            include_strategies:
+              default: true
+              description: 展开有效策略，排除内置和已删除策略。
+              type: boolean
+            include_members:
+              default: false
+              description: 展开场景使用者名单。默认仅提供管理员名单和使用者人数。
+              type: boolean
+          required:
+          - scene_ids
+          type: object
+      responses:
+        '200':
+          description: 查询成功
+          schema:
+            type: object
+            required:
+            - result
+            - code
+            - message
+            - request_id
+            - trace_id
+            - data
+            properties:
+              result:
+                type: boolean
+              code:
+                type: integer
+              message:
+                type: string
+                x-nullable: true
+              request_id:
+                type: string
+                x-nullable: true
+              trace_id:
+                type: string
+                x-nullable: true
+              data:
+                properties:
+                  items:
+                    items:
+                      properties:
+                        scene_id:
+                          type: integer
+                        name:
+                          type: string
+                        description:
+                          type: string
+                        status:
+                          enum:
+                          - enabled
+                          description: 只返回 enabled（启用）场景。
+                          type: string
+                        status_label:
+                          type: string
+                        my_roles:
+                          description: IAM 授权角色，manager 为场景管理员，user 为使用者，platform_admin 为平台管理员。
+                          items:
+                            enum:
+                            - manager
+                            - user
+                            - platform_admin
+                            type: string
+                          type: array
+                        is_all_systems:
+                          type: boolean
+                        system_count:
+                          description: 全系统场景统计已接入系统数量，其他场景统计绑定系统数量。
+                          type: integer
+                        table_count:
+                          type: integer
+                        strategy_count:
+                          type: integer
+                        active_risk_count:
+                          description: 按场景绑定策略统计，具体口径见 active_risk_count_basis。
+                          type: integer
+                        active_risk_count_basis:
+                          default: 按场景绑定有效策略汇总的近 6 个月活跃风险数，与产品场景详情页一致。
+                          type: string
+                        managers:
+                          items:
+                            type: string
+                          type: array
+                        user_count:
+                          type: integer
+                        users:
+                          x-nullable: true
+                          items:
+                            type: string
+                          type: array
+                          description: 未请求成员明细时为 null。
+                        systems:
+                          x-nullable: true
+                          items:
+                            properties:
+                              system_id:
+                                type: string
+                              system_name:
+                                type: string
+                              audit_status:
+                                x-nullable: true
+                                type: string
+                                description: 系统接入状态，系统元数据缺失时为空。
+                            required:
+                            - system_id
+                            - system_name
+                            - audit_status
+                            type: object
+                          type: array
+                          description: 未展开时为 null，全系统场景不列出占位记录。
+                        systems_hint:
+                          x-nullable: true
+                          type: string
+                        tables:
+                          x-nullable: true
+                          items:
+                            properties:
+                              table_id:
+                                type: string
+                            required:
+                            - table_id
+                            type: object
+                          type: array
+                          description: 未展开时为 null。
+                        strategies:
+                          x-nullable: true
+                          items:
+                            properties:
+                              strategy_id:
+                                type: integer
+                              strategy_name:
+                                type: string
+                            required:
+                            - strategy_id
+                            - strategy_name
+                            type: object
+                          type: array
+                          description: 未展开时为 null。
+                      required:
+                      - scene_id
+                      - name
+                      - description
+                      - status
+                      - status_label
+                      - my_roles
+                      - is_all_systems
+                      - system_count
+                      - table_count
+                      - strategy_count
+                      - active_risk_count
+                      - active_risk_count_basis
+                      - managers
+                      - user_count
+                      - users
+                      - systems
+                      - systems_hint
+                      - tables
+                      - strategies
+                      type: object
+                    type: array
+                  missing_or_unauthorized_scene_ids:
+                    description: 不存在、已停用或无权访问的场景 ID。
+                    items:
+                      type: integer
+                    type: array
+                  requested_count:
+                    description: 去重后的请求场景数。
+                    type: integer
+                  returned_count:
+                    type: integer
+                required:
+                - items
+                - missing_or_unauthorized_scene_ids
+                - requested_count
+                - returned_count
+                type: object
+        '400':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_meta_query_error'
+        '403':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_meta_query_error'
+        '404':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_meta_query_error'
+        '413':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_meta_query_error'
+      x-bk-apigateway-resource:
+        isPublic: true
+        allowApplyPermission: true
+        matchSubpath: false
+        backend:
+          type: HTTP
+          method: post
+          path: /api/v1/mcp_user/meta/scene_details/
+          matchSubpath: false
+          timeout: 0
+          upstreams: {}
+          transformHeaders: {}
+        authConfig:
+          appVerifiedRequired: true
+          userVerifiedRequired: true
+          resourcePermissionRequired: true
+        disabledStages: []
+        descriptionEn: null
+  /mcp/risk/overview/:
+    post:
+      operationId: mcp_get_risk_overview
+      description: 查看可见风险总数、视图计数、状态分布与筛选字典。按需探索策略事件字段。零风险场景请查 mcp_list_audit_scenes。
+      tags: []
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          additionalProperties: false
+          properties:
+            view_type:
+              description: 风险列表视图 all(全部风险：仅包含 IAM 授权可列出的风险，本地分派请查个人视图)、scene(场景风险：场景查看权限与 IAM 风险列表权限的交集，排除待确认)、todo(待我处理：当前处理人包含本人且持有处理人票据，排除待确认)、watch(我的关注：关注人包含本人且持有关注人票据，排除待确认)、processed(处理历史：本人有非测试操作记录（含记录经验）且已非当前处理人，排除待确认)、confirm(待我确认：待确认且确认人包含本人)
+              enum:
+              - all
+              - scene
+              - todo
+              - watch
+              - processed
+              - confirm
+              type: string
+              default: all
+            scene_ids:
+              description: 风险归属场景 ID，多个取并集
+              items:
+                minimum: 0
+                exclusiveMinimum: true
+                type: integer
+              type: array
+            strategy_ids:
+              description: 命中策略 ID，多个取并集
+              items:
+                minimum: 0
+                exclusiveMinimum: true
+                type: integer
+              type: array
+            start_time:
+              x-nullable: true
+              format: date-time
+              type: string
+              description: 首次发现时间起点（含），ISO 8601
+            end_time:
+              x-nullable: true
+              format: date-time
+              type: string
+              description: 首次发现时间终点（不含），ISO 8601
+            include_view_counts:
+              default: true
+              description: 同时统计全部风险和四个个人视图
+              type: boolean
+            top_n:
+              default: 20
+              description: 各维度展示的分组数，0 返回全部
+              minimum: 0
+              type: integer
+            include_event_fields_for_strategy_ids:
+              description: 查询当前范围内指定策略可用的事件检索字段
+              items:
+                minimum: 0
+                exclusiveMinimum: true
+                type: integer
+              type: array
+            include_schema_definitions:
+              default: true
+              description: 返回视图和状态口径
+              type: boolean
+          type: object
+      responses:
+        '200':
+          description: 查询成功
+          schema:
+            type: object
+            required:
+            - result
+            - code
+            - message
+            - request_id
+            - trace_id
+            - data
+            properties:
+              result:
+                type: boolean
+              code:
+                type: integer
+              message:
+                type: string
+                x-nullable: true
+              request_id:
+                type: string
+                x-nullable: true
+              trace_id:
+                type: string
+                x-nullable: true
+              data:
+                properties:
+                  applied_filters:
+                    additionalProperties: false
+                    description: 概览与列表共用事件时间和权限域，时间区间左闭右开。
+                    properties:
+                      view_type:
+                        description: 风险列表视图 all(全部风险：仅包含 IAM 授权可列出的风险，本地分派请查个人视图)、scene(场景风险：场景查看权限与 IAM 风险列表权限的交集，排除待确认)、todo(待我处理：当前处理人包含本人且持有处理人票据，排除待确认)、watch(我的关注：关注人包含本人且持有关注人票据，排除待确认)、processed(处理历史：本人有非测试操作记录（含记录经验）且已非当前处理人，排除待确认)、confirm(待我确认：待确认且确认人包含本人)
+                        enum:
+                        - all
+                        - scene
+                        - todo
+                        - watch
+                        - processed
+                        - confirm
+                        type: string
+                        default: all
+                      scene_ids:
+                        description: 风险归属场景 ID，多个取并集
+                        items:
+                          minimum: 0
+                          exclusiveMinimum: true
+                          type: integer
+                        type: array
+                      strategy_ids:
+                        description: 命中策略 ID，多个取并集
+                        items:
+                          minimum: 0
+                          exclusiveMinimum: true
+                          type: integer
+                        type: array
+                      start_time:
+                        x-nullable: true
+                        format: date-time
+                        type: string
+                        description: 首次发现时间起点（含），ISO 8601
+                      end_time:
+                        x-nullable: true
+                        format: date-time
+                        type: string
+                        description: 首次发现时间终点（不含），ISO 8601
+                    type: object
+                  summary:
+                    properties:
+                      total_risks:
+                        type: integer
+                      has_report_count:
+                        type: integer
+                      earliest_event_time:
+                        x-nullable: true
+                        type: string
+                      latest_event_time:
+                        x-nullable: true
+                        type: string
+                      view_counts:
+                        x-nullable: true
+                        additionalProperties:
+                          type: integer
+                        type: object
+                      view_counts_note:
+                        x-nullable: true
+                        type: string
+                      by_status:
+                        additionalProperties:
+                          type: integer
+                        type: object
+                      by_risk_level:
+                        additionalProperties:
+                          type: integer
+                        type: object
+                      by_risk_label:
+                        additionalProperties:
+                          type: integer
+                        type: object
+                      by_bksec_ticket_status:
+                        additionalProperties:
+                          type: integer
+                        type: object
+                    required:
+                    - total_risks
+                    - has_report_count
+                    - earliest_event_time
+                    - latest_event_time
+                    - by_status
+                    - by_risk_level
+                    - by_risk_label
+                    - by_bksec_ticket_status
+                    type: object
+                  distributions:
+                    properties:
+                      scenes:
+                        properties:
+                          total:
+                            type: integer
+                          truncated:
+                            type: boolean
+                          items:
+                            items:
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  x-nullable: true
+                                  type: string
+                                count:
+                                  type: integer
+                              required:
+                              - id
+                              - name
+                              - count
+                              type: object
+                            type: array
+                        required:
+                        - total
+                        - truncated
+                        - items
+                        type: object
+                      strategies:
+                        properties:
+                          total:
+                            type: integer
+                          truncated:
+                            type: boolean
+                          items:
+                            items:
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  x-nullable: true
+                                  type: string
+                                count:
+                                  type: integer
+                              required:
+                              - id
+                              - name
+                              - count
+                              type: object
+                            type: array
+                        required:
+                        - total
+                        - truncated
+                        - items
+                        type: object
+                      tags:
+                        properties:
+                          total:
+                            type: integer
+                          truncated:
+                            type: boolean
+                          items:
+                            items:
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  x-nullable: true
+                                  type: string
+                                count:
+                                  type: integer
+                              required:
+                              - id
+                              - name
+                              - count
+                              type: object
+                            type: array
+                        required:
+                        - total
+                        - truncated
+                        - items
+                        type: object
+                      scene_note:
+                        type: string
+                    required:
+                    - scenes
+                    - strategies
+                    - tags
+                    - scene_note
+                    type: object
+                  strategy_event_fields:
+                    x-nullable: true
+                    items:
+                      properties:
+                        field_name:
+                          type: string
+                        display_name:
+                          type: string
+                        field_type:
+                          x-nullable: true
+                          type: string
+                        type:
+                          x-nullable: true
+                          type: string
+                      required:
+                      - field_name
+                      - display_name
+                      - field_type
+                      type: object
+                    type: array
+                  schema_definitions:
+                    x-nullable: true
+                    additionalProperties:
+                      additionalProperties:
+                        type: string
+                      type: object
+                    type: object
+                required:
+                - applied_filters
+                - summary
+                - distributions
+                type: object
+        '400':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '403':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '404':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '413':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '502':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '504':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+      x-bk-apigateway-resource:
+        isPublic: true
+        allowApplyPermission: true
+        matchSubpath: false
+        backend:
+          type: HTTP
+          method: post
+          path: /api/v1/mcp_user/risks/overview/
+          matchSubpath: false
+          timeout: 0
+          upstreams: {}
+          transformHeaders: {}
+        authConfig:
+          appVerifiedRequired: true
+          userVerifiedRequired: true
+          resourcePermissionRequired: true
+        disabledStages: []
+        descriptionEn: null
+  /mcp/risk/list_risks/:
+    post:
+      operationId: mcp_list_risks
+      description: 按视图、场景、策略、人员和事件检索可见风险。同字段多值为或，跨字段为且。可用 fields 精简结果，按 returned_fields 解释实际返回列。
+      tags: []
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          additionalProperties: false
+          description: 同字段多值取并集，跨字段取交集。
+          properties:
+            view_type:
+              description: 风险列表视图 all(全部风险：仅包含 IAM 授权可列出的风险，本地分派请查个人视图)、scene(场景风险：场景查看权限与 IAM 风险列表权限的交集，排除待确认)、todo(待我处理：当前处理人包含本人且持有处理人票据，排除待确认)、watch(我的关注：关注人包含本人且持有关注人票据，排除待确认)、processed(处理历史：本人有非测试操作记录（含记录经验）且已非当前处理人，排除待确认)、confirm(待我确认：待确认且确认人包含本人)
+              enum:
+              - all
+              - scene
+              - todo
+              - watch
+              - processed
+              - confirm
+              type: string
+              default: all
+            scene_ids:
+              description: 风险归属场景 ID，多个取并集
+              items:
+                minimum: 0
+                exclusiveMinimum: true
+                type: integer
+              type: array
+            strategy_ids:
+              description: 命中策略 ID，多个取并集
+              items:
+                minimum: 0
+                exclusiveMinimum: true
+                type: integer
+              type: array
+            start_time:
+              x-nullable: true
+              format: date-time
+              type: string
+              description: 首次发现时间起点（含），ISO 8601
+            end_time:
+              x-nullable: true
+              format: date-time
+              type: string
+              description: 首次发现时间终点（不含），ISO 8601
+            tag_ids:
+              description: 策略标签 ID
+              items:
+                minimum: 0
+                exclusiveMinimum: true
+                type: integer
+              type: array
+            risk_ids:
+              description: 风险 ID
+              items:
+                minLength: 1
+                type: string
+              type: array
+            statuses:
+              description: 风险展示状态 stand_by(录入中：手工创建后尚未同步)、new(新：新建后尚未完成分派)、pending_confirm(待确认：等待确认人研判)、await_deal(待处理：等待人工处理)、processing(处理中：已进入人工处理流程)、for_approve(自动处理审批中：处理套餐等待审批)、auto_process(套餐处理中：正在执行处理套餐)、closed(已关单：单据已关闭，是否误报另看风险标记)
+              items:
+                description: "前端展示状态（随产品需求灵活调整）\n\n与 RiskStatus 的关系：\n- RiskStatus 驱动后端状态机流转，稳定少变\n- RiskDisplayStatus\
+                  \ 用于前端展示和筛选，由 handler 基类自动从 RiskStatus 映射\n- 映射逻辑见 RiskFlowBaseHandler.DISPLAY_STATUS_MAP\n\n```mermaid\n\
+                  flowchart TB\n    S(\"录入中 STAND_BY\") -. \"manual_synced=True\" .-> A\n    A(\"新 NEW\")\n    A -- \"\
+                  NewRisk: 未配置处理规则\" --> B(\"待处理 AWAIT_PROCESS\")\n    A -- \"NewRisk: 配置了处理规则且需要审批\" --> D(\"自动处理审批中 FOR_APPROVE\"\
+                  )\n    A -- \"NewRisk: 配置了处理规则且无需审批\" --> E(\"套餐处理中 AUTO_PROCESS\")\n    B -- \"CloseRisk: 手动关单\" -->\
+                  \ F(\"已关单 CLOSED\")\n    B -- \"MisReport→CloseRisk: 标记误报\" --> F\n    B -- \"TransOperator: 转单\" -->\
+                  \ C(\"处理中 PROCESSING\")\n    B -- \"CustomProcess→ForApprove: 人工发起处理套餐(需审批)\" --> D\n    B -- \"CustomProcess→AutoProcess:\
+                  \ 人工发起处理套餐(无需审批)\" --> E\n    C -- \"CloseRisk: 手动关单\" --> F\n    C -- \"MisReport→CloseRisk: 标记误报\"\
+                  \ --> F\n    C -- \"TransOperator: 转单\" --> C\n    C -- \"CustomProcess→ForApprove: 人工发起处理套餐(需审批)\" -->\
+                  \ D\n    C -- \"CustomProcess→AutoProcess: 人工发起处理套餐(无需审批)\" --> E\n    D -- \"ForApprove: 审批通过\" -->\
+                  \ E\n    D -- \"ForApprove: 审批不通过\" --> C\n    D -- \"OperateFailed: 单据异常\" --> C\n    E -- \"AutoProcess→CloseRisk:\
+                  \ 成功且auto_close=True\" --> F\n    E -- \"AutoProcess→CloseRisk: 误报标记+套餐结束\" --> F\n    E -- \"AutoProcess:\
+                  \ 成功且auto_close=False\" --> C\n    E -- \"AutoProcess: 执行失败\" --> C\n    F -- \"ReOpen: 重开单据\" --> C\n\
+                  \    F -- \"ReOpenMisReport→ReOpen: 解除误报\" --> C\n```\n\n注意：\n- STAND_BY 不参与后端流转，由 serializer 根据 manual_synced\
+                  \ 标记展示\n- AWAIT_PROCESS 与 PROCESSING 均对应 RiskStatus.AWAIT_PROCESS，\n  区别在于 NewRisk handler 映射为\"待处理\"\
+                  （DISPLAY_STATUS_MAP 覆盖），\n  其他 handler（默认映射）映射为\"处理中\"\n- MisReport 不关单的场景（套餐继续执行）：display_status 保持不变，符合预期"
+                enum:
+                - stand_by
+                - new
+                - pending_confirm
+                - await_deal
+                - processing
+                - for_approve
+                - auto_process
+                - closed
+                type: string
+              type: array
+            risk_levels:
+              description: 风险等级 HIGH(高：风险等级)、MIDDLE(中：风险等级)、LOW(低：风险等级)
+              items:
+                description: 风险等级
+                enum:
+                - HIGH
+                - MIDDLE
+                - LOW
+                type: string
+              type: array
+            risk_labels:
+              description: 风险标记 normal(正常：未标记为误报)、misreport(误报：已标记为误报，单据可能尚未关闭)
+              items:
+                enum:
+                - normal
+                - misreport
+                type: string
+              type: array
+            bksec_ticket_statuses:
+              description: BKSEC 工单状态 not_pushed(未推送：尚未推送至 BKSEC)、push_failed(推送失败：本次推送未成功)、pushed_open(已推送-处理中：已推送成功且工单未办结)、pushed_finished(已推送-已办结：已推送成功且工单已办结)、pushed_unknown(已推送-存量状态未知：已推送成功但无办结记录，不能推断为未办结)
+              items:
+                description: 风险单当前的 BKSEC 推送结果及工单办结状态。
+                enum:
+                - not_pushed
+                - push_failed
+                - pushed_open
+                - pushed_finished
+                - pushed_unknown
+                type: string
+              type: array
+            has_report:
+              x-nullable: true
+              type: boolean
+              description: 是否已生成报告
+            operators:
+              description: 责任人
+              items:
+                minLength: 1
+                type: string
+              type: array
+            current_operators:
+              description: 当前处理人
+              items:
+                minLength: 1
+                type: string
+              type: array
+            notice_users:
+              description: 关注人
+              items:
+                minLength: 1
+                type: string
+              type: array
+            title:
+              x-nullable: true
+              minLength: 1
+              type: string
+              description: 标题包含的文本
+            event_content:
+              x-nullable: true
+              minLength: 1
+              type: string
+              description: 事件详情包含的文本
+            event_type:
+              x-nullable: true
+              minLength: 1
+              type: string
+              description: 风险包含的事件类型
+            event_filters:
+              description: 关联事件条件取交集，同字段多值可用 IN。例如 [{"field":"port","display_name":"端口","operator":"IN","value":[80,443]}]。未指定起点时按产品默认检索近
+                180 天事件分区。
+              items:
+                additionalProperties: false
+                properties:
+                  field:
+                    description: 使用概览返回的 field_name，例如 client_ip
+                    minLength: 1
+                    type: string
+                  display_name:
+                    description: 与事件字段配置一致的显示名
+                    minLength: 1
+                    type: string
+                  operator:
+                    description: 事件筛选操作符
+                    enum:
+                    - '='
+                    - CONTAINS
+                    - IN
+                    - '!='
+                    - NOT CONTAINS
+                    - NOT IN
+                    - '>='
+                    - <=
+                    - '>'
+                    - <
+                    type: string
+                  value:
+                    description: IN、NOT IN 传非空数组，其余操作符传单值 允许 string、integer、number、boolean、array，由服务端严格校验。
+                  type:
+                    x-nullable: true
+                    enum:
+                    - basic_event_field
+                    type: string
+                    description: 仅基本事件字段传 basic_event_field
+                required:
+                - field
+                - display_name
+                - operator
+                - value
+                type: object
+              type: array
+            sort:
+              default:
+              - -event_time
+              description: 按顺序指定 risk_level、event_time、last_operate_time、risk_id、display_status，负号表示降序。例 [-risk_level,-event_time]。事件排序如
+                -event_data.port，仅限一个已筛选字段。
+              items:
+                minLength: 1
+                type: string
+              minItems: 1
+              type: array
+            page:
+              default: 1
+              description: 页码，从 1 开始
+              minimum: 1
+              type: integer
+            page_size:
+              default: 20
+              description: 每页风险数
+              minimum: 1
+              type: integer
+            event_content_max_length:
+              default: 300
+              description: 事件正文字符上限，0 不截断
+              minimum: 0
+              type: integer
+            include_event_data:
+              default: false
+              description: 返回策略展示字段，默认仅返回事件筛选命中的字段
+              type: boolean
+            fields:
+              x-nullable: true
+              items:
+                minLength: 1
+                type: string
+              type: array
+              description: 字段投影，如 [title,status]，始终保留 risk_id。可选：risk_id、title、risk_level、risk_level_label、status、status_label、risk_label、risk_label_name、bksec_ticket_status、bksec_ticket_status_label、strategy_id、strategy_name、scene_id、scene_name、tags、event_time、event_end_time、last_operate_time、operator、current_operator、notice_users、has_report、experience_count、event_content、event_content_truncated、event_data
+          type: object
+      responses:
+        '200':
+          description: 查询成功
+          schema:
+            type: object
+            required:
+            - result
+            - code
+            - message
+            - request_id
+            - trace_id
+            - data
+            properties:
+              result:
+                type: boolean
+              code:
+                type: integer
+              message:
+                type: string
+                x-nullable: true
+              request_id:
+                type: string
+                x-nullable: true
+              trace_id:
+                type: string
+                x-nullable: true
+              data:
+                properties:
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+                  returned_fields:
+                    items:
+                      type: string
+                    type: array
+                  items:
+                    items:
+                      description: 仅 risk_id 固定返回。其余属性按 returned_fields 投影。
+                      properties:
+                        risk_id:
+                          type: string
+                        title:
+                          x-nullable: true
+                          type: string
+                        risk_level:
+                          x-nullable: true
+                          description: 风险等级 HIGH(高：风险等级)、MIDDLE(中：风险等级)、LOW(低：风险等级)
+                          enum:
+                          - HIGH
+                          - MIDDLE
+                          - LOW
+                          type: string
+                        risk_level_label:
+                          x-nullable: true
+                          type: string
+                        status:
+                          x-nullable: true
+                          description: "前端展示状态（随产品需求灵活调整）\n\n与 RiskStatus 的关系：\n- RiskStatus 驱动后端状态机流转，稳定少变\n- RiskDisplayStatus\
+                            \ 用于前端展示和筛选，由 handler 基类自动从 RiskStatus 映射\n- 映射逻辑见 RiskFlowBaseHandler.DISPLAY_STATUS_MAP\n\
+                            \n```mermaid\nflowchart TB\n    S(\"录入中 STAND_BY\") -. \"manual_synced=True\" .-> A\n    A(\"\
+                            新 NEW\")\n    A -- \"NewRisk: 未配置处理规则\" --> B(\"待处理 AWAIT_PROCESS\")\n    A -- \"NewRisk: 配置了处理规则且需要审批\"\
+                            \ --> D(\"自动处理审批中 FOR_APPROVE\")\n    A -- \"NewRisk: 配置了处理规则且无需审批\" --> E(\"套餐处理中 AUTO_PROCESS\"\
+                            )\n    B -- \"CloseRisk: 手动关单\" --> F(\"已关单 CLOSED\")\n    B -- \"MisReport→CloseRisk: 标记误报\"\
+                            \ --> F\n    B -- \"TransOperator: 转单\" --> C(\"处理中 PROCESSING\")\n    B -- \"CustomProcess→ForApprove:\
+                            \ 人工发起处理套餐(需审批)\" --> D\n    B -- \"CustomProcess→AutoProcess: 人工发起处理套餐(无需审批)\" --> E\n   \
+                            \ C -- \"CloseRisk: 手动关单\" --> F\n    C -- \"MisReport→CloseRisk: 标记误报\" --> F\n    C -- \"\
+                            TransOperator: 转单\" --> C\n    C -- \"CustomProcess→ForApprove: 人工发起处理套餐(需审批)\" --> D\n   \
+                            \ C -- \"CustomProcess→AutoProcess: 人工发起处理套餐(无需审批)\" --> E\n    D -- \"ForApprove: 审批通过\" -->\
+                            \ E\n    D -- \"ForApprove: 审批不通过\" --> C\n    D -- \"OperateFailed: 单据异常\" --> C\n    E --\
+                            \ \"AutoProcess→CloseRisk: 成功且auto_close=True\" --> F\n    E -- \"AutoProcess→CloseRisk: 误报标记+套餐结束\"\
+                            \ --> F\n    E -- \"AutoProcess: 成功且auto_close=False\" --> C\n    E -- \"AutoProcess: 执行失败\"\
+                            \ --> C\n    F -- \"ReOpen: 重开单据\" --> C\n    F -- \"ReOpenMisReport→ReOpen: 解除误报\" --> C\n\
+                            ```\n\n注意：\n- STAND_BY 不参与后端流转，由 serializer 根据 manual_synced 标记展示\n- AWAIT_PROCESS 与 PROCESSING\
+                            \ 均对应 RiskStatus.AWAIT_PROCESS，\n  区别在于 NewRisk handler 映射为\"待处理\"（DISPLAY_STATUS_MAP 覆盖），\n\
+                            \  其他 handler（默认映射）映射为\"处理中\"\n- MisReport 不关单的场景（套餐继续执行）：display_status 保持不变，符合预期 stand_by(录入中：手工创建后尚未同步)、new(新：新建后尚未完成分派)、pending_confirm(待确认：等待确认人研判)、await_deal(待处理：等待人工处理)、processing(处理中：已进入人工处理流程)、for_approve(自动处理审批中：处理套餐等待审批)、auto_process(套餐处理中：正在执行处理套餐)、closed(已关单：单据已关闭，是否误报另看风险标记)"
+                          enum:
+                          - stand_by
+                          - new
+                          - pending_confirm
+                          - await_deal
+                          - processing
+                          - for_approve
+                          - auto_process
+                          - closed
+                          type: string
+                        status_label:
+                          x-nullable: true
+                          type: string
+                        risk_label:
+                          x-nullable: true
+                          enum:
+                          - normal
+                          - misreport
+                          type: string
+                          description: normal(正常：未标记为误报)、misreport(误报：已标记为误报，单据可能尚未关闭)
+                        risk_label_name:
+                          x-nullable: true
+                          type: string
+                        bksec_ticket_status:
+                          x-nullable: true
+                          description: 风险单当前的 BKSEC 推送结果及工单办结状态。 not_pushed(未推送：尚未推送至 BKSEC)、push_failed(推送失败：本次推送未成功)、pushed_open(已推送-处理中：已推送成功且工单未办结)、pushed_finished(已推送-已办结：已推送成功且工单已办结)、pushed_unknown(已推送-存量状态未知：已推送成功但无办结记录，不能推断为未办结)
+                          enum:
+                          - not_pushed
+                          - push_failed
+                          - pushed_open
+                          - pushed_finished
+                          - pushed_unknown
+                          type: string
+                        bksec_ticket_status_label:
+                          x-nullable: true
+                          type: string
+                        strategy_id:
+                          x-nullable: true
+                          type: integer
+                        strategy_name:
+                          x-nullable: true
+                          type: string
+                        scene_id:
+                          x-nullable: true
+                          type: integer
+                        scene_name:
+                          x-nullable: true
+                          type: string
+                        tags:
+                          x-nullable: true
+                          items:
+                            properties:
+                              tag_id:
+                                type: integer
+                              tag_name:
+                                type: string
+                            required:
+                            - tag_id
+                            - tag_name
+                            type: object
+                          type: array
+                        event_time:
+                          x-nullable: true
+                          type: string
+                        event_end_time:
+                          x-nullable: true
+                          type: string
+                        last_operate_time:
+                          x-nullable: true
+                          type: string
+                        operator:
+                          x-nullable: true
+                          items:
+                            type: string
+                          type: array
+                        current_operator:
+                          x-nullable: true
+                          items:
+                            type: string
+                          type: array
+                        notice_users:
+                          x-nullable: true
+                          items:
+                            type: string
+                          type: array
+                        has_report:
+                          x-nullable: true
+                          type: boolean
+                        experience_count:
+                          x-nullable: true
+                          type: integer
+                        event_content:
+                          x-nullable: true
+                          type: string
+                        event_content_truncated:
+                          x-nullable: true
+                          type: boolean
+                        event_data:
+                          x-nullable: true
+                          type: object
+                      required:
+                      - risk_id
+                      type: object
+                    type: array
+                required:
+                - total
+                - page
+                - page_size
+                - returned_fields
+                - items
+                type: object
+        '400':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '403':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '404':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '413':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '502':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '504':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+      x-bk-apigateway-resource:
+        isPublic: true
+        allowApplyPermission: true
+        matchSubpath: false
+        backend:
+          type: HTTP
+          method: post
+          path: /api/v1/mcp_user/risks/list_risks/
+          matchSubpath: false
+          timeout: 0
+          upstreams: {}
+          transformHeaders: {}
+        authConfig:
+          appVerifiedRequired: true
+          userVerifiedRequired: true
+          resourcePermissionRequired: true
+        disabledStages: []
+        descriptionEn: null
+  /mcp/risk/details/:
+    post:
+      operationId: mcp_get_risk_details
+      description: 批量获取可查看风险的事实、策略展示数据、流转时间线、经验和报告大纲。单查不可访问的风险返回 404，批量汇总缺失或无权访问的 ID。
+      tags: []
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          additionalProperties: false
+          properties:
+            risk_ids:
+              description: 从风险列表取得的一个或多个风险 ID，按首次出现顺序去重。
+              items:
+                minLength: 1
+                type: string
+              minItems: 1
+              type: array
+            event_data_mode:
+              default: strategy_display
+              description: strategy_display 按策略展示字段，all 全部字段，none 省略数据和证据 strategy_display(按策略展示)、all(全部字段)、none(不返回事件数据)
+              enum:
+              - strategy_display
+              - all
+              - none
+              type: string
+            max_field_length:
+              default: 2000
+              description: 事件内容、数据及证据单字段字符上限，0 不截断
+              minimum: 0
+              type: integer
+            include_ticket_history:
+              default: true
+              description: 是否包含流转时间线
+              type: boolean
+            ticket_history_limit:
+              default: 20
+              description: 每条风险最近的流转节点数，按时间正序展示，0 返回全部
+              minimum: 0
+              type: integer
+            include_experiences:
+              default: true
+              description: 是否包含处理经验
+              type: boolean
+            include_report_outline:
+              default: true
+              description: 是否包含报告标题大纲
+              type: boolean
+          required:
+          - risk_ids
+          type: object
+      responses:
+        '200':
+          description: 查询成功
+          schema:
+            type: object
+            required:
+            - result
+            - code
+            - message
+            - request_id
+            - trace_id
+            - data
+            properties:
+              result:
+                type: boolean
+              code:
+                type: integer
+              message:
+                type: string
+                x-nullable: true
+              request_id:
+                type: string
+                x-nullable: true
+              trace_id:
+                type: string
+                x-nullable: true
+              data:
+                properties:
+                  missing_or_unauthorized_risk_ids:
+                    description: 不存在或无权访问的风险 ID，不区分原因。
+                    items:
+                      type: string
+                    type: array
+                  requested_count:
+                    description: 请求的风险数，按 ID 去重。
+                    type: integer
+                  returned_count:
+                    description: 实际返回的可见风险数。
+                    type: integer
+                  items:
+                    items:
+                      properties:
+                        risk_id:
+                          type: string
+                        title:
+                          x-nullable: true
+                          type: string
+                        risk_level:
+                          x-nullable: true
+                          description: 风险等级 HIGH(高：风险等级)、MIDDLE(中：风险等级)、LOW(低：风险等级)
+                          enum:
+                          - HIGH
+                          - MIDDLE
+                          - LOW
+                          type: string
+                        risk_level_label:
+                          x-nullable: true
+                          type: string
+                        status:
+                          description: "前端展示状态（随产品需求灵活调整）\n\n与 RiskStatus 的关系：\n- RiskStatus 驱动后端状态机流转，稳定少变\n- RiskDisplayStatus\
+                            \ 用于前端展示和筛选，由 handler 基类自动从 RiskStatus 映射\n- 映射逻辑见 RiskFlowBaseHandler.DISPLAY_STATUS_MAP\n\
+                            \n```mermaid\nflowchart TB\n    S(\"录入中 STAND_BY\") -. \"manual_synced=True\" .-> A\n    A(\"\
+                            新 NEW\")\n    A -- \"NewRisk: 未配置处理规则\" --> B(\"待处理 AWAIT_PROCESS\")\n    A -- \"NewRisk: 配置了处理规则且需要审批\"\
+                            \ --> D(\"自动处理审批中 FOR_APPROVE\")\n    A -- \"NewRisk: 配置了处理规则且无需审批\" --> E(\"套餐处理中 AUTO_PROCESS\"\
+                            )\n    B -- \"CloseRisk: 手动关单\" --> F(\"已关单 CLOSED\")\n    B -- \"MisReport→CloseRisk: 标记误报\"\
+                            \ --> F\n    B -- \"TransOperator: 转单\" --> C(\"处理中 PROCESSING\")\n    B -- \"CustomProcess→ForApprove:\
+                            \ 人工发起处理套餐(需审批)\" --> D\n    B -- \"CustomProcess→AutoProcess: 人工发起处理套餐(无需审批)\" --> E\n   \
+                            \ C -- \"CloseRisk: 手动关单\" --> F\n    C -- \"MisReport→CloseRisk: 标记误报\" --> F\n    C -- \"\
+                            TransOperator: 转单\" --> C\n    C -- \"CustomProcess→ForApprove: 人工发起处理套餐(需审批)\" --> D\n   \
+                            \ C -- \"CustomProcess→AutoProcess: 人工发起处理套餐(无需审批)\" --> E\n    D -- \"ForApprove: 审批通过\" -->\
+                            \ E\n    D -- \"ForApprove: 审批不通过\" --> C\n    D -- \"OperateFailed: 单据异常\" --> C\n    E --\
+                            \ \"AutoProcess→CloseRisk: 成功且auto_close=True\" --> F\n    E -- \"AutoProcess→CloseRisk: 误报标记+套餐结束\"\
+                            \ --> F\n    E -- \"AutoProcess: 成功且auto_close=False\" --> C\n    E -- \"AutoProcess: 执行失败\"\
+                            \ --> C\n    F -- \"ReOpen: 重开单据\" --> C\n    F -- \"ReOpenMisReport→ReOpen: 解除误报\" --> C\n\
+                            ```\n\n注意：\n- STAND_BY 不参与后端流转，由 serializer 根据 manual_synced 标记展示\n- AWAIT_PROCESS 与 PROCESSING\
+                            \ 均对应 RiskStatus.AWAIT_PROCESS，\n  区别在于 NewRisk handler 映射为\"待处理\"（DISPLAY_STATUS_MAP 覆盖），\n\
+                            \  其他 handler（默认映射）映射为\"处理中\"\n- MisReport 不关单的场景（套餐继续执行）：display_status 保持不变，符合预期 stand_by(录入中：手工创建后尚未同步)、new(新：新建后尚未完成分派)、pending_confirm(待确认：等待确认人研判)、await_deal(待处理：等待人工处理)、processing(处理中：已进入人工处理流程)、for_approve(自动处理审批中：处理套餐等待审批)、auto_process(套餐处理中：正在执行处理套餐)、closed(已关单：单据已关闭，是否误报另看风险标记)"
+                          enum:
+                          - stand_by
+                          - new
+                          - pending_confirm
+                          - await_deal
+                          - processing
+                          - for_approve
+                          - auto_process
+                          - closed
+                          type: string
+                        status_label:
+                          type: string
+                        risk_label:
+                          x-nullable: true
+                          enum:
+                          - normal
+                          - misreport
+                          type: string
+                          description: normal(正常：未标记为误报)、misreport(误报：已标记为误报，单据可能尚未关闭)
+                        risk_label_name:
+                          x-nullable: true
+                          type: string
+                        bksec_ticket_status:
+                          description: 风险单当前的 BKSEC 推送结果及工单办结状态。 not_pushed(未推送：尚未推送至 BKSEC)、push_failed(推送失败：本次推送未成功)、pushed_open(已推送-处理中：已推送成功且工单未办结)、pushed_finished(已推送-已办结：已推送成功且工单已办结)、pushed_unknown(已推送-存量状态未知：已推送成功但无办结记录，不能推断为未办结)
+                          enum:
+                          - not_pushed
+                          - push_failed
+                          - pushed_open
+                          - pushed_finished
+                          - pushed_unknown
+                          type: string
+                        bksec_ticket_status_label:
+                          type: string
+                        strategy_id:
+                          type: integer
+                        strategy_name:
+                          x-nullable: true
+                          type: string
+                        strategy_available:
+                          description: 策略是否可读取，含软删除记录
+                          type: boolean
+                        strategy_deleted:
+                          type: boolean
+                        strategy_rule_id:
+                          x-nullable: true
+                          type: integer
+                        strategy_rule_name:
+                          x-nullable: true
+                          type: string
+                        scene_id:
+                          x-nullable: true
+                          type: integer
+                        scene_name:
+                          x-nullable: true
+                          type: string
+                        tags:
+                          items:
+                            properties:
+                              tag_id:
+                                type: integer
+                              tag_name:
+                                type: string
+                            required:
+                            - tag_id
+                            - tag_name
+                            type: object
+                          type: array
+                        event_time:
+                          type: string
+                        event_end_time:
+                          x-nullable: true
+                          type: string
+                        last_operate_time:
+                          x-nullable: true
+                          type: string
+                        operator:
+                          items:
+                            type: string
+                          type: array
+                        current_operator:
+                          items:
+                            type: string
+                          type: array
+                        notice_users:
+                          items:
+                            type: string
+                          type: array
+                        confirmer:
+                          items:
+                            type: string
+                          type: array
+                        raw_event_id:
+                          type: string
+                        event_source:
+                          x-nullable: true
+                          type: string
+                        event_type:
+                          description: 允许 array、string，由服务端严格校验。
+                        event_content:
+                          x-nullable: true
+                          type: string
+                        risk_hazard:
+                          x-nullable: true
+                          type: string
+                        risk_guidance:
+                          x-nullable: true
+                          type: string
+                        event_data:
+                          type: object
+                        event_evidence:
+                          x-nullable: true
+                          description: 允许 array、object、string，由服务端严格校验。
+                        truncated_fields:
+                          description: 截断的事件字段路径，证据数组下标从 0 开始
+                          items:
+                            type: string
+                          type: array
+                        ticket_history:
+                          items:
+                            properties:
+                              action:
+                                type: string
+                              action_label:
+                                type: string
+                              operator:
+                                type: string
+                              current_operator:
+                                items:
+                                  type: string
+                                type: array
+                              time:
+                                type: string
+                              status:
+                                type: string
+                              summary:
+                                description: 按动作提取处理说明、转单人员或审批结论
+                                type: object
+                            required:
+                            - action
+                            - action_label
+                            - operator
+                            - current_operator
+                            - time
+                            - status
+                            - summary
+                            type: object
+                          type: array
+                        ticket_history_truncated:
+                          type: boolean
+                        experiences:
+                          items:
+                            properties:
+                              content:
+                                type: string
+                              created_by:
+                                x-nullable: true
+                                type: string
+                              created_at:
+                                type: string
+                              updated_at:
+                                x-nullable: true
+                                type: string
+                            required:
+                            - content
+                            - created_by
+                            - created_at
+                            - updated_at
+                            type: object
+                          type: array
+                        has_report:
+                          type: boolean
+                        report_summary:
+                          properties:
+                            has_report:
+                              type: boolean
+                            report_generating:
+                              type: boolean
+                            status:
+                              x-nullable: true
+                              type: string
+                              description: 报告状态，auto 为自动生成，manual 为人工编辑
+                            status_label:
+                              x-nullable: true
+                              type: string
+                            updated_at:
+                              x-nullable: true
+                              type: string
+                            total_length:
+                              description: 报告全文字符数
+                              type: integer
+                            outline:
+                              items:
+                                properties:
+                                  index:
+                                    description: 从 0 开始的章节序号
+                                    type: integer
+                                  level:
+                                    description: 标题级别，1 至 6
+                                    type: integer
+                                  title:
+                                    type: string
+                                  offset:
+                                    description: 标题行在原文中的字符偏移
+                                    type: integer
+                                required:
+                                - index
+                                - level
+                                - title
+                                - offset
+                                type: object
+                              type: array
+                          required:
+                          - has_report
+                          - report_generating
+                          - status
+                          - status_label
+                          - updated_at
+                          - total_length
+                          - outline
+                          type: object
+                      required:
+                      - risk_id
+                      - title
+                      - risk_level
+                      - risk_level_label
+                      - status
+                      - status_label
+                      - risk_label
+                      - risk_label_name
+                      - bksec_ticket_status
+                      - bksec_ticket_status_label
+                      - strategy_id
+                      - strategy_name
+                      - strategy_available
+                      - strategy_deleted
+                      - strategy_rule_id
+                      - strategy_rule_name
+                      - scene_id
+                      - scene_name
+                      - tags
+                      - event_time
+                      - event_end_time
+                      - last_operate_time
+                      - operator
+                      - current_operator
+                      - notice_users
+                      - confirmer
+                      - raw_event_id
+                      - event_source
+                      - event_type
+                      - event_content
+                      - risk_hazard
+                      - risk_guidance
+                      - event_data
+                      - event_evidence
+                      - truncated_fields
+                      - ticket_history
+                      - ticket_history_truncated
+                      - experiences
+                      - has_report
+                      - report_summary
+                      type: object
+                    type: array
+                required:
+                - missing_or_unauthorized_risk_ids
+                - requested_count
+                - returned_count
+                - items
+                type: object
+        '400':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '403':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '404':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '413':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '502':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '504':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+      x-bk-apigateway-resource:
+        isPublic: true
+        allowApplyPermission: true
+        matchSubpath: false
+        backend:
+          type: HTTP
+          method: post
+          path: /api/v1/mcp_user/risks/details/
+          matchSubpath: false
+          timeout: 0
+          upstreams: {}
+          transformHeaders: {}
+        authConfig:
+          appVerifiedRequired: true
+          userVerifiedRequired: true
+          resourcePermissionRequired: true
+        disabledStages: []
+        descriptionEn: null
+  /mcp/risk/reports/:
+    post:
+      operationId: mcp_get_risk_reports
+      description: 读取已有风险报告。可按大纲章节或字符偏移续读，limit 为 0 时读取余下全文，不触发报告生成。
+      tags: []
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          additionalProperties: false
+          properties:
+            risk_ids:
+              description: 从风险列表取得的一个或多个风险 ID，按首次出现顺序去重。
+              items:
+                minLength: 1
+                type: string
+              minItems: 1
+              type: array
+            section_indices:
+              x-nullable: true
+              items:
+                minimum: 0
+                type: integer
+              minItems: 1
+              type: array
+              description: 大纲序号（从 0 开始），按原文顺序提取至下一标题前，不能同时指定 offset 或 limit
+            offset:
+              default: 0
+              description: 从 0 开始的字符偏移，每份报告独立计算
+              minimum: 0
+              type: integer
+            limit:
+              default: 12000
+              description: 每份报告最多返回的字符数，0 表示读取至结尾
+              minimum: 0
+              type: integer
+            include_outline:
+              default: true
+              description: 是否返回报告标题大纲
+              type: boolean
+          required:
+          - risk_ids
+          type: object
+      responses:
+        '200':
+          description: 查询成功
+          schema:
+            type: object
+            required:
+            - result
+            - code
+            - message
+            - request_id
+            - trace_id
+            - data
+            properties:
+              result:
+                type: boolean
+              code:
+                type: integer
+              message:
+                type: string
+                x-nullable: true
+              request_id:
+                type: string
+                x-nullable: true
+              trace_id:
+                type: string
+                x-nullable: true
+              data:
+                properties:
+                  missing_or_unauthorized_risk_ids:
+                    description: 不存在或无权访问的风险 ID，不区分原因。
+                    items:
+                      type: string
+                    type: array
+                  requested_count:
+                    description: 请求的风险数，按 ID 去重。
+                    type: integer
+                  returned_count:
+                    description: 实际返回的可见风险数。
+                    type: integer
+                  items:
+                    items:
+                      properties:
+                        has_report:
+                          type: boolean
+                        report_generating:
+                          type: boolean
+                        status:
+                          x-nullable: true
+                          type: string
+                          description: 报告状态，auto 为自动生成，manual 为人工编辑
+                        status_label:
+                          x-nullable: true
+                          type: string
+                        updated_at:
+                          x-nullable: true
+                          type: string
+                        total_length:
+                          description: 报告全文字符数
+                          type: integer
+                        outline:
+                          items:
+                            properties:
+                              index:
+                                description: 从 0 开始的章节序号
+                                type: integer
+                              level:
+                                description: 标题级别，1 至 6
+                                type: integer
+                              title:
+                                type: string
+                              offset:
+                                description: 标题行在原文中的字符偏移
+                                type: integer
+                            required:
+                            - index
+                            - level
+                            - title
+                            - offset
+                            type: object
+                          type: array
+                        risk_id:
+                          type: string
+                        content:
+                          type: string
+                        returned_length:
+                          type: integer
+                        truncated:
+                          description: 本段之后是否还有正文可继续读取
+                          type: boolean
+                        next_offset:
+                          x-nullable: true
+                          type: integer
+                          description: 续读偏移，章节提取或已读至末尾时为空
+                      required:
+                      - has_report
+                      - report_generating
+                      - status
+                      - status_label
+                      - updated_at
+                      - total_length
+                      - outline
+                      - risk_id
+                      - content
+                      - returned_length
+                      - truncated
+                      - next_offset
+                      type: object
+                    type: array
+                required:
+                - missing_or_unauthorized_risk_ids
+                - requested_count
+                - returned_count
+                - items
+                type: object
+        '400':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '403':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '404':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '413':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '502':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '504':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+      x-bk-apigateway-resource:
+        isPublic: true
+        allowApplyPermission: true
+        matchSubpath: false
+        backend:
+          type: HTTP
+          method: post
+          path: /api/v1/mcp_user/risks/reports/
+          matchSubpath: false
+          timeout: 0
+          upstreams: {}
+          transformHeaders: {}
+        authConfig:
+          appVerifiedRequired: true
+          userVerifiedRequired: true
+          resourcePermissionRequired: true
+        disabledStages: []
+        descriptionEn: null
+  /mcp/risk/events/:
+    post:
+      operationId: mcp_list_risk_events
+      description: 查看授权风险的关联事件，默认按各风险的起止时间检索，每条风险独立分页。事件数据可按策略展示或指定字段返回。
+      tags: []
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          additionalProperties: false
+          properties:
+            risk_ids:
+              description: 从风险列表取得的一个或多个风险 ID，按首次出现顺序去重。
+              items:
+                minLength: 1
+                type: string
+              minItems: 1
+              type: array
+            start_time:
+              x-nullable: true
+              format: date-time
+              type: string
+              description: 事件时间起点，不早于各风险首次事件时间。
+            end_time:
+              x-nullable: true
+              format: date-time
+              type: string
+              description: 事件时间终点，不晚于各风险末次事件时间，回显向上取整到秒。
+            page:
+              default: 1
+              description: 各风险独立分页，从 1 开始。
+              minimum: 1
+              type: integer
+            page_size:
+              default: 20
+              description: 单条风险每页事件数。
+              minimum: 1
+              type: integer
+            per_risk_limit:
+              x-nullable: true
+              minimum: 0
+              type: integer
+              description: 批量时每条风险每页事件数，省略或 0 沿用 page_size。
+            event_data_mode:
+              default: strategy_display
+              description: 默认仅展示策略可见字段，custom 时通过 event_data_fields 指定字段。 strategy_display(按策略展示)、all(全部字段)、custom(仅指定字段)
+              enum:
+              - strategy_display
+              - all
+              - custom
+              type: string
+            event_data_fields:
+              x-nullable: true
+              items:
+                minLength: 1
+                type: string
+              type: array
+              description: custom 模式的事件数据字段名，例如 [ip,port]。
+            max_field_length:
+              default: 2000
+              description: 单字段字符数上限，0 不截断。
+              minimum: 0
+              type: integer
+          required:
+          - risk_ids
+          type: object
+      responses:
+        '200':
+          description: 查询成功
+          schema:
+            type: object
+            required:
+            - result
+            - code
+            - message
+            - request_id
+            - trace_id
+            - data
+            properties:
+              result:
+                type: boolean
+              code:
+                type: integer
+              message:
+                type: string
+                x-nullable: true
+              request_id:
+                type: string
+                x-nullable: true
+              trace_id:
+                type: string
+                x-nullable: true
+              data:
+                properties:
+                  missing_or_unauthorized_risk_ids:
+                    description: 不存在或无权访问的风险 ID，不区分原因。
+                    items:
+                      type: string
+                    type: array
+                  requested_count:
+                    description: 请求的风险数，按 ID 去重。
+                    type: integer
+                  returned_count:
+                    description: 实际返回的可见风险数。
+                    type: integer
+                  results:
+                    items:
+                      properties:
+                        risk_id:
+                          type: string
+                        total:
+                          type: integer
+                        page:
+                          type: integer
+                        num_pages:
+                          type: integer
+                        event_time:
+                          type: string
+                        event_end_time:
+                          type: string
+                        events:
+                          items:
+                            properties:
+                              event_id:
+                                x-nullable: true
+                                type: string
+                              event_time:
+                                type: string
+                              raw_event_id:
+                                type: string
+                              strategy_id:
+                                type: integer
+                              strategy_rule_id:
+                                x-nullable: true
+                                type: integer
+                              event_source:
+                                x-nullable: true
+                                type: string
+                              event_type:
+                                x-nullable: true
+                                description: 允许 string、array，由服务端严格校验。
+                              operator:
+                                x-nullable: true
+                                description: 允许 string、array，由服务端严格校验。
+                              event_content:
+                                x-nullable: true
+                                type: string
+                              event_data:
+                                type: object
+                              event_evidence: {}
+                              truncated_fields:
+                                items:
+                                  type: string
+                                type: array
+                            required:
+                            - event_time
+                            - raw_event_id
+                            - strategy_id
+                            - event_data
+                            - truncated_fields
+                            type: object
+                          type: array
+                      required:
+                      - risk_id
+                      - total
+                      - page
+                      - num_pages
+                      - event_time
+                      - event_end_time
+                      - events
+                      type: object
+                    type: array
+                required:
+                - missing_or_unauthorized_risk_ids
+                - requested_count
+                - returned_count
+                - results
+                type: object
+        '400':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '403':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '404':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '413':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '502':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '504':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+      x-bk-apigateway-resource:
+        isPublic: true
+        allowApplyPermission: true
+        matchSubpath: false
+        backend:
+          type: HTTP
+          method: post
+          path: /api/v1/mcp_user/risks/events/
+          matchSubpath: false
+          timeout: 0
+          upstreams: {}
+          transformHeaders: {}
+        authConfig:
+          appVerifiedRequired: true
+          userVerifiedRequired: true
+          resourcePermissionRequired: true
+        disabledStages: []
+        descriptionEn: null
+  /mcp/risk/strategy_contexts/:
+    post:
+      operationId: mcp_get_risk_strategy_contexts
+      description: 按风险 ID 查询命中策略、字段释义和场景可见的下钻工具。按策略与场景去重，使用 risk_strategy_map 对照风险，不执行下钻。
+      tags: []
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          additionalProperties: false
+          properties:
+            risk_ids:
+              description: 从风险列表取得的一个或多个风险 ID，按首次出现顺序去重。
+              items:
+                minLength: 1
+                type: string
+              minItems: 1
+              type: array
+            include_enum_mappings:
+              default: true
+              description: 是否返回字段枚举映射
+              type: boolean
+            enum_mapping_limit:
+              default: 50
+              description: 每个字段最多返回的映射条数，0 表示全部
+              minimum: 0
+              type: integer
+            include_hidden_fields:
+              default: false
+              description: 同时列出策略隐藏字段，下钻工具仍受风险归属场景限制
+              type: boolean
+          required:
+          - risk_ids
+          type: object
+      responses:
+        '200':
+          description: 查询成功
+          schema:
+            type: object
+            required:
+            - result
+            - code
+            - message
+            - request_id
+            - trace_id
+            - data
+            properties:
+              result:
+                type: boolean
+              code:
+                type: integer
+              message:
+                type: string
+                x-nullable: true
+              request_id:
+                type: string
+                x-nullable: true
+              trace_id:
+                type: string
+                x-nullable: true
+              data:
+                properties:
+                  missing_or_unauthorized_risk_ids:
+                    description: 不存在或无权访问的风险 ID，不区分原因。
+                    items:
+                      type: string
+                    type: array
+                  requested_count:
+                    description: 请求的风险数，按 ID 去重。
+                    type: integer
+                  returned_count:
+                    description: 实际返回的可见风险数。
+                    type: integer
+                  risk_strategy_map:
+                    additionalProperties:
+                      properties:
+                        strategy_id:
+                          type: integer
+                        scene_id:
+                          x-nullable: true
+                          type: integer
+                          description: 风险快照中的归属场景，历史风险可为空
+                      required:
+                      - strategy_id
+                      - scene_id
+                      type: object
+                    description: 风险 ID 对应的策略和场景
+                    type: object
+                  strategies:
+                    description: 按策略与风险归属场景组合去重的策略口径
+                    items:
+                      properties:
+                        strategy_id:
+                          type: integer
+                        scene_id:
+                          x-nullable: true
+                          type: integer
+                          description: 风险快照中的归属场景，历史风险可为空
+                        strategy_available:
+                          description: 是否仍可读取策略，包含已软删除的策略
+                          type: boolean
+                        strategy_deleted:
+                          type: boolean
+                        strategy_name:
+                          x-nullable: true
+                          type: string
+                        strategy_type:
+                          x-nullable: true
+                          type: string
+                        description:
+                          x-nullable: true
+                          type: string
+                        risk_level:
+                          x-nullable: true
+                          type: string
+                        risk_hazard:
+                          x-nullable: true
+                          type: string
+                        risk_guidance:
+                          x-nullable: true
+                          type: string
+                        event_basic_field_configs:
+                          items:
+                            properties:
+                              field_name:
+                                type: string
+                              display_name:
+                                type: string
+                              description:
+                                type: string
+                              field_type:
+                                x-nullable: true
+                                type: string
+                              is_show:
+                                type: boolean
+                              drill_config:
+                                description: 风险归属场景可见的下钻工具及参数绑定
+                                items:
+                                  properties:
+                                    drill_name:
+                                      x-nullable: true
+                                      type: string
+                                    tool:
+                                      properties:
+                                        uid:
+                                          type: string
+                                        version:
+                                          x-nullable: true
+                                          type: integer
+                                      required:
+                                      - uid
+                                      - version
+                                      type: object
+                                    config:
+                                      items:
+                                        type: object
+                                      type: array
+                                  required:
+                                  - drill_name
+                                  - tool
+                                  - config
+                                  type: object
+                                type: array
+                              enum_mappings:
+                                x-nullable: true
+                                properties:
+                                  collection_id:
+                                    x-nullable: true
+                                    type: string
+                                  mappings:
+                                    items:
+                                      type: object
+                                    type: array
+                                  truncated:
+                                    type: boolean
+                                required:
+                                - collection_id
+                                - mappings
+                                - truncated
+                                type: object
+                            required:
+                            - field_name
+                            - display_name
+                            - description
+                            - field_type
+                            - is_show
+                            - drill_config
+                            type: object
+                          type: array
+                        event_data_field_configs:
+                          items:
+                            properties:
+                              field_name:
+                                type: string
+                              display_name:
+                                type: string
+                              description:
+                                type: string
+                              field_type:
+                                x-nullable: true
+                                type: string
+                              is_show:
+                                type: boolean
+                              drill_config:
+                                description: 风险归属场景可见的下钻工具及参数绑定
+                                items:
+                                  properties:
+                                    drill_name:
+                                      x-nullable: true
+                                      type: string
+                                    tool:
+                                      properties:
+                                        uid:
+                                          type: string
+                                        version:
+                                          x-nullable: true
+                                          type: integer
+                                      required:
+                                      - uid
+                                      - version
+                                      type: object
+                                    config:
+                                      items:
+                                        type: object
+                                      type: array
+                                  required:
+                                  - drill_name
+                                  - tool
+                                  - config
+                                  type: object
+                                type: array
+                              enum_mappings:
+                                x-nullable: true
+                                properties:
+                                  collection_id:
+                                    x-nullable: true
+                                    type: string
+                                  mappings:
+                                    items:
+                                      type: object
+                                    type: array
+                                  truncated:
+                                    type: boolean
+                                required:
+                                - collection_id
+                                - mappings
+                                - truncated
+                                type: object
+                            required:
+                            - field_name
+                            - display_name
+                            - description
+                            - field_type
+                            - is_show
+                            - drill_config
+                            type: object
+                          type: array
+                        event_evidence_field_configs:
+                          items:
+                            properties:
+                              field_name:
+                                type: string
+                              display_name:
+                                type: string
+                              description:
+                                type: string
+                              field_type:
+                                x-nullable: true
+                                type: string
+                              is_show:
+                                type: boolean
+                              drill_config:
+                                description: 风险归属场景可见的下钻工具及参数绑定
+                                items:
+                                  properties:
+                                    drill_name:
+                                      x-nullable: true
+                                      type: string
+                                    tool:
+                                      properties:
+                                        uid:
+                                          type: string
+                                        version:
+                                          x-nullable: true
+                                          type: integer
+                                      required:
+                                      - uid
+                                      - version
+                                      type: object
+                                    config:
+                                      items:
+                                        type: object
+                                      type: array
+                                  required:
+                                  - drill_name
+                                  - tool
+                                  - config
+                                  type: object
+                                type: array
+                              enum_mappings:
+                                x-nullable: true
+                                properties:
+                                  collection_id:
+                                    x-nullable: true
+                                    type: string
+                                  mappings:
+                                    items:
+                                      type: object
+                                    type: array
+                                  truncated:
+                                    type: boolean
+                                required:
+                                - collection_id
+                                - mappings
+                                - truncated
+                                type: object
+                            required:
+                            - field_name
+                            - display_name
+                            - description
+                            - field_type
+                            - is_show
+                            - drill_config
+                            type: object
+                          type: array
+                      required:
+                      - strategy_id
+                      - scene_id
+                      - strategy_available
+                      - strategy_deleted
+                      - strategy_name
+                      - strategy_type
+                      - description
+                      - risk_level
+                      - risk_hazard
+                      - risk_guidance
+                      - event_basic_field_configs
+                      - event_data_field_configs
+                      - event_evidence_field_configs
+                      type: object
+                    type: array
+                required:
+                - missing_or_unauthorized_risk_ids
+                - requested_count
+                - returned_count
+                - risk_strategy_map
+                - strategies
+                type: object
+        '400':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '403':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '404':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '413':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '502':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+        '504':
+          description: 平台标准错误响应
+          schema:
+            $ref: '#/definitions/mcp_risk_query_error'
+      x-bk-apigateway-resource:
+        isPublic: true
+        allowApplyPermission: true
+        matchSubpath: false
+        backend:
+          type: HTTP
+          method: post
+          path: /api/v1/mcp_user/risks/strategy_contexts/
+          matchSubpath: false
+          timeout: 0
+          upstreams: {}
+          transformHeaders: {}
+        authConfig:
+          appVerifiedRequired: true
+          userVerifiedRequired: true
+          resourcePermissionRequired: true
+        disabledStages: []
+        descriptionEn: null
+  # END generated MCP paths
   /asset/pull_info/:
     get:
       operationId: asset_pull_info

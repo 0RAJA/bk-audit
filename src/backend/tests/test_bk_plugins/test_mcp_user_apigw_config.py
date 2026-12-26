@@ -63,8 +63,21 @@ AUDIT_META_MCP_RESOURCES = {
     "mcp_list_system_resource_types": "/mcp/meta/resource_types/",
 }
 
-# 本期仅这两个工具集全部由用户态资源组成，允许个人 token 或 OAuth2 登录直接以本人身份调用。
-USER_IDENTITY_MCP_SERVERS = {"audit-log-analysis", "audit-meta"}
+AUDIT_SCENE_MCP_RESOURCES = {
+    "mcp_list_audit_scenes": "scenes",
+    "mcp_get_audit_scene_details": "scene_details",
+}
+AUDIT_RISK_MCP_RESOURCES = {
+    "mcp_get_risk_overview": "overview",
+    "mcp_list_risks": "list_risks",
+    "mcp_get_risk_details": "details",
+    "mcp_get_risk_reports": "reports",
+    "mcp_list_risk_events": "events",
+    "mcp_get_risk_strategy_contexts": "strategy_contexts",
+}
+
+# 仅允许完全由用户态资源组成的工具集以本人身份调用。
+USER_IDENTITY_MCP_SERVERS = {"audit-log-analysis", "audit-meta", "audit-risk"}
 
 
 class TestMCPUserAPIGWConfig(SimpleTestCase):
@@ -190,10 +203,37 @@ class TestMCPUserAPIGWConfig(SimpleTestCase):
                 None,
             )
             self.assertIsNotNone(server, stage["name"])
-            self.assertEqual(set(server["resource_names"]), set(AUDIT_META_MCP_RESOURCES))
+            self.assertEqual(
+                set(server["resource_names"]), set(AUDIT_META_MCP_RESOURCES) | set(AUDIT_SCENE_MCP_RESOURCES)
+            )
+
+    def test_read_only_scene_and_risk_resources(self):
+        for stage in self._load_definition()["stages"]:
+            server = next(server for server in stage["mcp_servers"] if server["name"] == "audit-risk")
+            self.assertEqual(set(server["resource_names"]), set(AUDIT_RISK_MCP_RESOURCES))
+        for group, prefix, tools in (
+            ("meta", "meta", AUDIT_SCENE_MCP_RESOURCES),
+            ("risk", "risks", AUDIT_RISK_MCP_RESOURCES),
+        ):
+            for operation_id, endpoint in tools.items():
+                with self.subTest(operation_id=operation_id):
+                    methods = self.resources["paths"][f"/mcp/{group}/{endpoint}/"]
+                    self.assertEqual(set(methods), {"post"})
+                    operation = methods["post"]
+                    self.assertEqual(operation["operationId"], operation_id)
+                    config = operation["x-bk-apigateway-resource"]
+                    self.assertEqual(config["backend"]["path"], f"/api/v1/mcp_user/{prefix}/{endpoint}/")
+                    self.assertEqual(config["backend"]["method"], "post")
+                    self.assertTrue(config["isPublic"] and config["allowApplyPermission"])
+                    for flag in ("appVerifiedRequired", "userVerifiedRequired", "resourcePermissionRequired"):
+                        self.assertTrue(config["authConfig"][flag])
+                    (body,) = operation["parameters"]
+                    self.assertEqual(body["in"], "body")
+                    self.assertFalse(body["schema"]["additionalProperties"])
+                    self.assertNotIn("namespace", body["schema"]["properties"])
 
     def test_audit_meta_resources_use_user_gateway_backend(self):
-        """audit-meta 四个工具均为 POST、用户态校验并指向默认命名空间后端。"""
+        """audit-meta 既有系统元数据工具均为 POST、用户态校验并指向默认命名空间后端。"""
         for operation_id, path in AUDIT_META_MCP_RESOURCES.items():
             with self.subTest(operation_id=operation_id):
                 operation = self.resources["paths"][path]["post"]
@@ -265,9 +305,9 @@ class TestMCPUserAPIGWConfig(SimpleTestCase):
     def test_resource_change_advances_release_version(self):
         definition = self._load_definition()
 
-        self.assertEqual(definition["release"]["version"], "0.0.27")
+        self.assertEqual(definition["release"]["version"], "0.0.28")
         self.assertEqual(definition["release"]["title"], definition["release"]["version"])
-        self.assertIn("SOPS 任务回调", definition["release"]["comment"])
+        self.assertIn("风险只读分析", definition["release"]["comment"])
 
     def _get_operations(self):
         return {
