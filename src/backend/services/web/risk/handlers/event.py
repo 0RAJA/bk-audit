@@ -64,6 +64,7 @@ from services.web.risk.constants import (
     WRITE_INDEX_FORMAT,
     EventMappingFields,
 )
+from services.web.risk.handlers.event_query import RiskEventDorisQueryService
 
 
 @dataclass(frozen=True)
@@ -284,7 +285,7 @@ class EventHandler(ElasticHandler):
             if not scroll_id:
                 raise ApiResultError(message=gettext("风险事件滚动查询缺少游标。"))
             resp = FuncRunner(
-                func=api.bk_log.es_query_scroll,
+                func=api.bk_log.es_query_scroll,  # scene=risk_event_scroll
                 kwargs={
                     "indices": target.table_id,
                     "scenario_id": "log",
@@ -302,7 +303,11 @@ class EventHandler(ElasticHandler):
 
     @classmethod
     def search_event(cls, namespace: str, start_time: str, end_time: str, page: int, page_size: int, **kwargs):
-        """查询专用事件索引集。"""
+        return RiskEventDorisQueryService.search(namespace, start_time, end_time, page, page_size, **kwargs)
+
+    @classmethod
+    def search_event_es(cls, namespace: str, start_time: str, end_time: str, page: int, page_size: int, **kwargs):
+        """手工事件的同步标识尚未写入 Doris，保留独立的索引集核对路径。"""
         return cls._search_event(
             cls._get_search_target(),
             {
@@ -342,7 +347,7 @@ class EventHandler(ElasticHandler):
     def _query_event_index(target: EventSearchTarget, **kwargs):
         params = EsQueryAttrSerializer().run_validation(kwargs)
         return FuncRunner(
-            func=api.bk_log.es_query_search,
+            func=api.bk_log.es_query_search,  # scene=risk_event_search
             kwargs={
                 **params,
                 "index_set_id": target.index_set_id,

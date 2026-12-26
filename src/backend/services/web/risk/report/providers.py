@@ -384,7 +384,7 @@ class AIProvider(Provider):
             builder = RiskEventAggregateSqlBuilder(risk)
             sql = builder.build_count_sql()
             logger.info("[AIProvider] Event count SQL: %s", sql)
-            result = bkbase_query.query_sync(sql=sql)
+            result = bkbase_query.query_sync(sql=sql, scene="risk_report_event_count")
             return result.get("list", [{}])[0].get("count", 0)
         except Exception as e:
             logger.warning("[AIProvider] Failed to get event count: %s", e)
@@ -603,7 +603,7 @@ class EventProvider(Provider):
             if not sql:
                 return EVENT_QUERY_FAILED
 
-            result = _call_with_provider_retry(bkbase_query.query_sync, sql=sql)
+            result = _call_with_provider_retry(bkbase_query.query_sync, sql=sql, scene="risk_report_event_aggregate")
             return self._parse_result(result, field_name, function)
         except Exception as e:  # NOCC:broad-except(需要处理所有错误)
             logger.exception(
